@@ -1,0 +1,70 @@
+version: 2
+
+updates:
+  # ── GitHub Actions ──────────────────────────────────────────────────────────
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+      exclude:
+        - "Litote/*"
+    groups:
+      # A release of Litote/ci updates several workflows and actions: bump them in a single PR
+      litote-ci:
+        patterns:
+          - "Litote/ci/*"
+    labels:
+      - dependencies
+      - github-actions
+
+  # ── Gradle (server, convention; root version catalog gradle/libs.versions.toml) ──
+  # Only the root directory is scanned: server/ and convention/ load the same root catalog and
+  # their Gradle wrappers are symlinks to gradle/wrapper. Only the root wrapper is updated
+  # (GitHub refuses a commit writing regular files over the symlinks); the symlinks follow it.
+  - package-ecosystem: gradle
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    labels:
+      - dependencies
+      - server
+    exclude-paths:
+      - "server/gradlew"
+      - "server/gradle/wrapper/**"
+      - "convention/gradlew"
+      - "convention/gradle/wrapper/**"
+      - "app/gradlew"
+      - "app/gradle/wrapper/**"
+
+  # ── Flutter / Dart (pub) ────────────────────────────────────────────────────
+  - package-ecosystem: pub
+    directory: /app
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    labels:
+      - dependencies
+      - app
+
+  # ── Docker base images (pinned by digest: a new digest of the same tag is a PR too) ──
+  - package-ecosystem: docker
+    directories:
+      - /server
+      - /app
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    labels:
+      - dependencies
+      - docker
+

@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.idea/
+.vscode/
+.env
+.ruff_cache/
+
+# Gradle and Kotlin build output (root build, convention, server, app wrappers)
+.gradle/
+build/
+.kotlin/
+
+# JVM Attach API handshake files
+.attach_pid*

@@ -1,0 +1,106 @@
+name: Publish images
+
+# Builds and pushes the server and web images to GHCR, for linux/amd64 and linux/arm64, with their
+# provenance and SBOM attestations:
+#   ghcr.io/litote/coop-assistant-server  — the API (jlink runtime)
+#   ghcr.io/litote/coop-assistant-web     — the Flutter web app served by Caddy
+#
+# - called by ci.yml on every push to main, once the tests passed: `latest` and `sha-<commit>`;
+# - on a release tag vX.Y.Z (pushed by release-please): `X.Y.Z` and `X.Y`;
+# - by hand, with the tag rules to apply.
+on:
+  workflow_call:
+    inputs:
+      tags:
+        description: Tag rules of docker/metadata-action, one per line
+        type: string
+        required: true
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tags:
+        description: Tag rules of docker/metadata-action, one per line
+        type: string
+        default: type=sha,prefix=sha-
+
+concurrency:
+  group: publish-images-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  SERVER_IMAGE: ghcr.io/litote/coop-assistant-server
+  WEB_IMAGE: ghcr.io/litote/coop-assistant-web
+
+jobs:
+  publish:
+    name: Build & push images
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Resolve tag rules
+        id: tags
+        env:
+          INPUT_TAGS: ${{ inputs.tags }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          if [[ "$REF_TYPE" == "tag" ]]; then
+            rules=$'type=semver,pattern={{version}}\ntype=semver,pattern={{major}}.{{minor}}'
+          else
+            rules="$INPUT_TAGS"
+          fi
+          {
+            echo "rules<<EOF"
+            echo "$rules"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Set up JDK 25 and Gradle
+        uses: Litote/ci/.github/actions/setup-gradle@93600443ca489438cb0659e97f07d7e05fc5cea0 # v0.18.0
+        with:
+          cache-read-only: true
+
+      - name: Build server distribution
+        run: ./gradlew :server:installDist
+
+      # jlink and adduser run in the target platform: arm64 is emulated
+      - name: Build & push server image
+        id: server
+        uses: Litote/ci/.github/actions/docker-publish@93600443ca489438cb0659e97f07d7e05fc5cea0 # v0.18.0
+        with:
+          image: ${{ env.SERVER_IMAGE }}
+          context: server
+          emulate: 'true'
+          password: ${{ secrets.GITHUB_TOKEN }}
+          tags: ${{ steps.tags.outputs.rules }}
+
+      # The Flutter build runs on the build platform; the Caddy stage runs adduser in the target one
+      - name: Build & push web image
+        id: web
+        uses: Litote/ci/.github/actions/docker-publish@93600443ca489438cb0659e97f07d7e05fc5cea0 # v0.18.0
+        with:
+          image: ${{ env.WEB_IMAGE }}
+          context: app
+          emulate: 'true'
+          password: ${{ secrets.GITHUB_TOKEN }}
+          tags: ${{ steps.tags.outputs.rules }}
+
+      - name: Summary
+        env:
+          SERVER_TAGS: ${{ steps.server.outputs.tags }}
+          WEB_TAGS: ${{ steps.web.outputs.tags }}
+        run: |
+          {
+            echo "### Published"
+            printf '%s\n' "$SERVER_TAGS" "$WEB_TAGS" | sed 's/.*/- `&`/'
+          } >> "$GITHUB_STEP_SUMMARY"

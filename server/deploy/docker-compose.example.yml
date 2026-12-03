@@ -1,0 +1,50 @@
+# The server and the web app as two containers, behind a front Caddy that terminates TLS
+# (see Caddyfile.example and server/README.md). Copy this file and .env.example next to each other:
+#
+#   cp .env.example .env && chmod 600 .env    # then fill in the values
+#   docker compose -f docker-compose.example.yml up -d
+#
+# The Odoo copy and the server's own database live in an existing PostgreSQL: they are not part of
+# this stack.
+name: coop-assistant
+
+services:
+  server:
+    image: ghcr.io/litote/coop-assistant-server:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    # The optional variables (TRUSTED_PROXIES, SMTP_*, MAIL_FROM, JAVA_OPTS) come from .env only when
+    # they are set there: an empty value would not mean "unset" to the server.
+    env_file: .env
+    # The required ones are repeated here so that `docker compose` refuses to start without them.
+    environment:
+      ODOO_DB_URL: ${ODOO_DB_URL:?set ODOO_DB_URL in .env}
+      ODOO_DB_USER: ${ODOO_DB_USER:?set ODOO_DB_USER in .env}
+      ODOO_DB_PASSWORD: ${ODOO_DB_PASSWORD:?set ODOO_DB_PASSWORD in .env}
+      STORE_DB_URL: ${STORE_DB_URL:?set STORE_DB_URL in .env}
+      STORE_DB_USER: ${STORE_DB_USER:?set STORE_DB_USER in .env}
+      STORE_DB_PASSWORD: ${STORE_DB_PASSWORD:?set STORE_DB_PASSWORD in .env}
+      ODOO_FILESTORE_DIR: /var/lib/odoo/filestore
+    volumes:
+      - ${ODOO_FILESTORE_DIR:?set ODOO_FILESTORE_DIR in .env}:/var/lib/odoo/filestore:ro
+      - image-cache:/var/cache/coop-assistant
+    # Any HTTP answer means the server is up: the discovery route answers 503 while the Odoo copy
+    # is being reloaded, which is not a reason to restart it.
+    healthcheck:
+      test: ["CMD-SHELL", "wget -S --spider http://localhost:8080/.well-known/coop-app.json 2>&1 | grep -q 'HTTP/'"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  web:
+    image: ghcr.io/litote/coop-assistant-web:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO /dev/null http://localhost:8080/ || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  image-cache:

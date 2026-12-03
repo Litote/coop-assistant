@@ -1,0 +1,319 @@
+name: CI
+
+# Single workflow so the Sonar analysis can `needs:` the jobs that produce the coverage and
+# aggregate their artifacts (artifact sharing and `needs:` only work within one workflow):
+#   - server : Kotlin coverage (Jacoco XML)
+#   - app    : Dart coverage (lcov)
+# The `sonar` job downloads both and runs a scan-only analysis.
+# On a push to main, once everything passed, `publish` pushes the images run by the deployment.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  # Replaces a paths filter on pull_request: a workflow that does not start leaves its required
+  # checks pending forever, whereas a skipped job counts as successful.
+  scope:
+    name: Detect PR scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ github.event_name != 'pull_request' || steps.detect-changes.outputs.has-code-changes == 'true' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: Litote/ci/.github/actions/detect-changes@93600443ca489438cb0659e97f07d7e05fc5cea0 # v0.18.0
+        if: github.event_name == 'pull_request'
+        id: detect-changes
+        with:
+          pattern: '^(server|app|odoo|convention|gradle)/|^(build|settings)\.gradle\.kts$|^gradle\.properties$|^ruff\.toml$|^\.github/workflows/ci\.yml$'
+
+  # ── Odoo 18 module: lint + Odoo's own test runner ───────────────────────────
+  odoo-module:
+    name: Odoo module (ruff + tests)
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Lint (ruff)
+        run: |
+          pipx install ruff==0.17.8
+          ruff check odoo
+          ruff format --check odoo
+
+      - name: Run the module tests on Odoo 18
+        working-directory: odoo
+        run: |
+          docker compose up -d db
+          docker compose run --rm odoo odoo -d test_coop -i coop_shopping_api \
+            --test-enable --test-tags /coop_shopping_api --stop-after-init
+
+  # ── Server: lint, unit tests and the API against the Odoo 12 fixture ───────
+  server:
+    name: Server (lint + check)
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: Litote/ci/.github/actions/setup-gradle@93600443ca489438cb0659e97f07d7e05fc5cea0 # v0.18.0
+        with:
+          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+
+      # Testcontainers runs the PostgreSQL 12 fixture on the runner's Docker.
+      - name: Lint and test
+        run: ./gradlew :server:lint :server:check
+
+      - name: Upload server coverage
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-server
+          path: server/build/reports/jacoco/test/jacocoTestReport.xml
+          if-no-files-found: error
+          retention-days: 1
+
+  # ── App: codegen, format, analysis, tests + coverage ──────────────────────
+  app:
+    name: App (analyze + test)
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Flutter
+        uses: Litote/ci/.github/actions/setup-flutter@93600443ca489438cb0659e97f07d7e05fc5cea0 # v0.18.0
+        with:
+          working-directory: app
+
+      - name: Install dependencies
+        run: flutter pub get --enforce-lockfile
+
+      # The generator writes at the default width: the committed files are formatted at the
+      # project's (analysis_options.yaml), so format them before comparing.
+      - name: Verify code generation is up to date
+        run: |
+          dart run build_runner build --delete-conflicting-outputs
+          dart format lib
+          git diff --exit-code -- lib/
+
+      - name: Format
+        run: dart format --output=none --set-exit-if-changed lib test
+
+      - name: Analyze
+        run: flutter analyze --fatal-infos
+
+      - name: Test with coverage
+        run: flutter test --coverage
+
+      - name: Upload app coverage
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-app
+          path: app/coverage/lcov.info
+          if-no-files-found: error
+          retention-days: 1
+
+  # ── Images: built as `publish` does, never pushed here ─────────────────────
+  # Checks the base images that Dependabot updates before they reach a published image.
+  images:
+    name: Images (build only, smoke test)
+    needs: scope
+    if: needs.scope.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: Litote/ci/.github/actions/setup-gradle@93600443ca489438cb0659e97f07d7e05fc5cea0 # v0.18.0
+        with:
+          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+
+      - name: Build server distribution
+        run: ./gradlew :server:installDist
+
+      # the server image runs jlink and adduser in the target platform: arm64 is emulated
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build server image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: server
+          load: true
+          tags: coop-assistant-server:ci
+
+      # The server needs its databases: only the jlink runtime is run
+      - name: Smoke test server image
+        run: docker run --rm --entrypoint java coop-assistant-server:ci -version
+
+      - name: Build server image (linux/amd64, linux/arm64)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: server
+          platforms: linux/amd64,linux/arm64
+          push: false
+
+      - name: Build web image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: app
+          load: true
+          tags: coop-assistant-web:ci
+          cache-from: type=gha,scope=coop-assistant-web
+          cache-to: type=gha,mode=max,scope=coop-assistant-web
+
+      - name: Smoke test web image
+        run: |
+          docker run --rm coop-assistant-web:ci caddy validate --config /etc/caddy/Caddyfile
+          docker run -d --name web -p 127.0.0.1:8080:8080 coop-assistant-web:ci
+          trap 'docker rm -f web > /dev/null' EXIT
+          for _ in $(seq 20); do
+            curl -fsS http://127.0.0.1:8080/ > page.html 2> /dev/null && break
+            sleep 0.5
+          done
+          grep -q flutter_bootstrap page.html
+
+      - name: Build web image (linux/amd64, linux/arm64)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: app
+          platforms: linux/amd64,linux/arm64
+          push: false
+          cache-from: type=gha,scope=coop-assistant-web
+
+  # ── SonarCloud analysis — scan only, aggregates the coverage artifacts ─────
+  sonar:
+    name: SonarCloud analysis
+    needs: [server, app]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: Litote/ci/.github/actions/setup-gradle@93600443ca489438cb0659e97f07d7e05fc5cea0 # v0.18.0
+        with:
+          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+
+      # The Dart analyzer needs resolved packages to parse app/lib: without `flutter pub get` every
+      # `package:` import is unresolved and the scan reports one parse error per symbol.
+      - name: Setup Flutter
+        uses: Litote/ci/.github/actions/setup-flutter@93600443ca489438cb0659e97f07d7e05fc5cea0 # v0.18.0
+        with:
+          working-directory: app
+
+      - name: Install Flutter dependencies (for Dart analysis)
+        working-directory: app
+        run: flutter pub get --enforce-lockfile
+
+      - name: Download server coverage
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coverage-server
+          path: coverage-reports/server
+
+      - name: Download app coverage
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coverage-app
+          path: app/coverage
+
+      # GitHub never exposes secrets to a fork's pull_request run, nor to a Dependabot one: the scan
+      # is then skipped, loudly. A missing token in any other case is a misconfiguration.
+      - name: Check SONAR_TOKEN availability
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          HEAD_REPO_FULL_NAME: ${{ github.event.pull_request.head.repo.full_name }}
+          REPOSITORY: ${{ github.repository }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          if [[ -n "$SONAR_TOKEN" ]]; then
+            exit 0
+          fi
+          if [[ "$EVENT_NAME" == "pull_request" && "$HEAD_REPO_FULL_NAME" != "$REPOSITORY" ]]; then
+            echo "::warning::SONAR_TOKEN is unavailable on a fork pull request: SonarCloud analysis and the quality gate are SKIPPED."
+          elif [[ "$EVENT_NAME" == "pull_request" && "$ACTOR" == "dependabot[bot]" ]]; then
+            echo "::warning::SONAR_TOKEN is unavailable on a Dependabot pull request: SonarCloud analysis and the quality gate are SKIPPED."
+          else
+            echo "::error::SONAR_TOKEN secret is missing outside of a fork or Dependabot pull request. Check the repository's Actions secrets."
+            exit 1
+          fi
+
+      # Scan-only: `-PsonarExternalCoverage` drops the dependency on the tests. The report paths MUST be
+      # Gradle `-P` properties: the SonarQube Gradle plugin ignores `-Dsonar.*` set in the DSL too.
+      - name: SonarCloud analysis + quality gate
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BRANCH: ${{ github.head_ref }}
+          PR_BASE: ${{ github.base_ref }}
+        if: env.SONAR_TOKEN != ''
+        run: |
+          ARGS=(
+            :server:sonar
+            -PsonarExternalCoverage
+            "-PjacocoXmlReportPaths=$GITHUB_WORKSPACE/coverage-reports/server/jacocoTestReport.xml"
+            "-PdartLcovReportPaths=$GITHUB_WORKSPACE/app/coverage/lcov.info"
+          )
+          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+            ./gradlew "${ARGS[@]}" \
+              -Dsonar.pullrequest.key="$PR_NUMBER" \
+              -Dsonar.pullrequest.branch="$PR_BRANCH" \
+              -Dsonar.pullrequest.base="$PR_BASE"
+          else
+            ./gradlew "${ARGS[@]}"
+          fi
+
+  # ── Publish — on main only, after everything passed: the images run by the deployment ─
+  publish:
+    name: Publish images (latest)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [odoo-module, server, app, images]
+    uses: $/.github/workflows/publish-images.yml
+    permissions:
+      contents: read
+      packages: write
+    with:
+      tags: |
+        type=raw,value=latest
+        type=sha,prefix=sha-

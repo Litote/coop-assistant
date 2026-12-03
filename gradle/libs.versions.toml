@@ -1,0 +1,53 @@
+# Version catalog naming convention
+#
+# All version, library, plugin, and bundle aliases MUST use kebab-case
+# (lowercase words separated by dashes). No camelCase, no underscores.
+#
+# Gradle maps each dash to a `.` segment in the Kotlin DSL accessor:
+#   ktor-server-core          -> libs.ktor.server.core
+#   version-catalog-update    -> libs.plugins.version.catalog.update
+#
+# When using the `lib("alias")` / `plugin("alias")` helpers from convention
+# plugins (see convention/src/main/kotlin/Catalog.kt), pass the kebab-case
+# alias verbatim — e.g. lib("serialization"), plugin("ktlint").
+
+[versions]
+angus-mail = "2.0.5"
+flyway = "13.13.0"
+hikari = "7.1.0"
+kotlin = "2.5.0"
+kotlinx-serialization = "1.13.0"
+ktlint = "5.7.0"
+ktor = "3.6.2"
+logback = "1.6.8"
+postgres-jdbc = "42.7.15"
+sonarqube = "7.6.0.18749"
+testcontainers = "2.0.5"
+version-catalog-update = "1.1.2"
+
+[plugins]
+ktlint = { id = "org.jmailen.kotlinter", version.ref = "ktlint" }
+ktor = { id = "io.ktor.plugin", version.ref = "ktor" }
+serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
+sonarqube = { id = "org.sonarqube", version.ref = "sonarqube" }
+version-catalog-update = { id = "nl.littlerobots.version-catalog-update", version.ref = "version-catalog-update" }
+
+[libraries]
+angus-mail = { module = "org.eclipse.angus:angus-mail", version.ref = "angus-mail" }
+flyway-core = { module = "org.flywaydb:flyway-core", version.ref = "flyway" }
+flyway-database-postgresql = { module = "org.flywaydb:flyway-database-postgresql", version.ref = "flyway" }
+hikari = { module = "com.zaxxer:HikariCP", version.ref = "hikari" }
+kotlin-gradle-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
+kotlin-serialization-plugin = { module = "org.jetbrains.kotlin:kotlin-serialization", version.ref = "kotlin" }
+kotlinter-gradle-plugin = { module = "org.jmailen.gradle:kotlinter-gradle", version.ref = "ktlint" }
+ktor-serialization-kotlinx-json = { module = "io.ktor:ktor-serialization-kotlinx-json", version.ref = "ktor" }
+ktor-server-content-negotiation = { module = "io.ktor:ktor-server-content-negotiation", version.ref = "ktor" }
+ktor-server-core = { module = "io.ktor:ktor-server-core", version.ref = "ktor" }
+ktor-server-cors = { module = "io.ktor:ktor-server-cors", version.ref = "ktor" }
+ktor-server-netty = { module = "io.ktor:ktor-server-netty", version.ref = "ktor" }
+ktor-server-status-pages = { module = "io.ktor:ktor-server-status-pages", version.ref = "ktor" }
+ktor-server-test-host = { module = "io.ktor:ktor-server-test-host", version.ref = "ktor" }
+logback-classic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
+postgres-jdbc = { module = "org.postgresql:postgresql", version.ref = "postgres-jdbc" }
+serialization = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinx-serialization" }
+testcontainers-postgresql = { module = "org.testcontainers:testcontainers-postgresql", version.ref = "testcontainers" }

@@ -1,0 +1,32 @@
+name: Release Please
+
+# Maintains a running release PR from conventional commits on main.
+# Merging that PR bumps the version of the app and the server (app/pubspec.yaml,
+# gradle.properties, version.txt), updates CHANGELOG.md and tags vX.Y.Z, which
+# publishes the images (publish-images.yml). The Odoo module keeps its own
+# 18.0.x.y.z version in __manifest__.py, bumped by hand when the module changes.
+#
+# The GitHub App token (instead of GITHUB_TOKEN) lets CI run on the
+# release PR — PRs opened with the default token never trigger workflows.
+
+on:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    name: Release Please
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: Litote/ci/.github/actions/release-please@93600443ca489438cb0659e97f07d7e05fc5cea0 # v0.18.0
+        with:
+          app-id: ${{ secrets.RELEASE_PLEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_PLEASE_APP_PRIVATE_KEY }}
