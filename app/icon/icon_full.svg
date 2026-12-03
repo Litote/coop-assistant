@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <!-- Coop Assistant: a wicker basket whose handle carries a sprout. -->
+  <rect width="200" height="200" rx="0" fill="#2E7D32"/>
+  <g transform="translate(100 100) scale(1) translate(-100 -93)">
+  <path d="M66 92 C66 52 134 52 134 92" fill="none" stroke="#A5D6A7" stroke-width="10" stroke-linecap="round"/>
+  <path d="M100 62 C82 54 80 32 104 20 C120 36 118 54 100 62 Z" fill="#C5E1A5"/>
+  <path d="M101 58 C102 46 104 36 104 26" fill="none" stroke="#2E7D32" stroke-width="3" stroke-linecap="round"/>
+  <path d="M46 100 H154 L142 156 Q140 166 130 166 H70 Q60 166 58 156 Z" fill="#F4EBD0"/>
+  <path d="M80 110 V156 M100 110 V158 M120 110 V156" stroke="#D9C9A0" stroke-width="5" stroke-linecap="round"/>
+  <rect x="38" y="88" width="124" height="16" rx="8" fill="#FFF8E1"/>
+  </g>
+</svg>

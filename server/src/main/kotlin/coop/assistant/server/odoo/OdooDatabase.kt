@@ -1,0 +1,577 @@
+package coop.assistant.server.odoo
+
+import coop.assistant.server.api.ApiException
+import coop.assistant.server.db.bool
+import coop.assistant.server.db.dateTime
+import coop.assistant.server.db.decimal
+import coop.assistant.server.db.intOrNull
+import coop.assistant.server.db.query
+import coop.assistant.server.db.queryOne
+import coop.assistant.server.db.withConnection
+import io.ktor.http.HttpStatusCode
+import org.slf4j.LoggerFactory
+import java.math.BigDecimal
+import java.sql.SQLException
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import javax.sql.DataSource
+
+data class OdooUser(val id: Int, val login: String, val active: Boolean, val passwordHash: String?, val partnerId: Int)
+
+data class Partner(
+    val id: Int,
+    val name: String,
+    val lang: String?,
+    val barcodeBase: Int?,
+    val isMember: Boolean,
+    val isAssociated: Boolean,
+    val parentId: Int?,
+) {
+    /** Cooperators, and the people associated with one, may use the app. */
+    val mayUseApp: Boolean get() = isMember || isAssociated
+
+    /** The cooperator whose household this partner belongs to. */
+    val householdHeadId: Int get() = if (isAssociated && parentId != null) parentId else id
+}
+
+data class Company(val id: Int, val name: String, val currencyRounding: BigDecimal, val roundGlobally: Boolean)
+
+data class PurchaseLine(
+    val id: Int,
+    val orderId: Int,
+    val date: LocalDateTime,
+    val orderRef: String,
+    val buyer: String?,
+    val productId: Int,
+    val productName: String,
+    val barcode: String?,
+    val uom: String,
+    val qty: BigDecimal,
+    val totalIncl: BigDecimal,
+    /** As in the catalogue: the till's category, else the product's. */
+    val category: String,
+)
+
+data class ProductKey(val key: Key, val inCatalogue: Boolean)
+
+/** Where one household stood in one month, among the [households] that shopped then. */
+data class MonthRank(val month: LocalDate, val households: Int, val amountRank: Int, val ordersRank: Int)
+
+/** Where one household stood over a period, among the [households] that shopped then. */
+data class PeriodRank(val households: Int, val amountRank: Int, val ordersRank: Int)
+
+data class ProductRow(
+    val id: Int,
+    val templateId: Int,
+    val name: String,
+    val barcode: String?,
+    val category: String,
+    val uom: String,
+    val listPrice: BigDecimal,
+)
+
+/** A fixed price of the point of sale's pricelist, on a variant or on a template. */
+data class FixedPrice(val productId: Int?, val templateId: Int?, val price: BigDecimal)
+
+data class Attachment(val id: Int, val storeFname: String?, val checksum: String?, val mimetype: String?)
+
+/**
+ * Read-only access to the nightly copy of the Odoo 12 database.
+ *
+ * Every query is plain SQL on Odoo 12's schema; translated names come from
+ * `ir_translation` in the member's language, falling back on the stored value
+ * as Odoo does.
+ */
+class OdooDatabase(private val dataSource: DataSource, private val clock: Clock) {
+    private val log = LoggerFactory.getLogger(OdooDatabase::class.java)
+
+    @Volatile
+    private var checkedAt: Instant = Instant.MIN
+
+    /**
+     * Fails with `503` while the copy is missing (being restored) or is not an
+     * Odoo 12 database. The answer is kept for a few seconds.
+     */
+    suspend fun ensureAvailable() {
+        if (Duration.between(checkedAt, clock.instant()) < AVAILABILITY_TTL) return
+        val version = try {
+            dataSource.withConnection { db ->
+                db.queryOne("SELECT latest_version FROM ir_module_module WHERE name = 'base' AND state = 'installed'") {
+                    it.getString(1)
+                }
+            }
+        } catch (e: SQLException) {
+            log.warn("Odoo database unavailable: {}", e.message)
+            throw unavailable()
+        }
+        if (version == null || !version.startsWith("12.0.")) {
+            log.error("Unsupported Odoo database: base module version {}", version)
+            throw unavailable()
+        }
+        checkedAt = clock.instant()
+    }
+
+    suspend fun company(): Company = dataSource.withConnection { db ->
+        db.queryOne(
+            """
+            SELECT c.id, c.name, c.tax_calculation_rounding_method, cur.rounding
+              FROM res_company c
+              JOIN res_currency cur ON cur.id = c.currency_id
+             ORDER BY c.id
+             LIMIT 1
+            """,
+        ) {
+            Company(
+                id = it.getInt("id"),
+                name = it.getString("name"),
+                currencyRounding = it.decimal("rounding").takeIf { r -> r.signum() > 0 } ?: BigDecimal("0.01"),
+                roundGlobally = it.getString("tax_calculation_rounding_method") == "round_globally",
+            )
+        } ?: throw unavailable()
+    }
+
+    suspend fun userByLogin(login: String): OdooUser? = dataSource.withConnection { db ->
+        db.queryOne("SELECT id, login, active, password, partner_id FROM res_users WHERE login = ?", login, map = ::user)
+    }
+
+    suspend fun user(id: Int): OdooUser? = dataSource.withConnection { db ->
+        db.queryOne("SELECT id, login, active, password, partner_id FROM res_users WHERE id = ?", id, map = ::user)
+    }
+
+    private fun user(row: java.sql.ResultSet) = OdooUser(
+        id = row.getInt("id"),
+        login = row.getString("login"),
+        active = row.bool("active"),
+        passwordHash = row.getString("password"),
+        partnerId = row.getInt("partner_id"),
+    )
+
+    suspend fun partner(id: Int): Partner? = dataSource.withConnection { db ->
+        db.queryOne(
+            """
+            SELECT id, name, lang, barcode_base, is_member, is_associated_people, parent_id
+              FROM res_partner
+             WHERE id = ?
+            """,
+            id,
+        ) {
+            Partner(
+                id = it.getInt("id"),
+                name = it.getString("name").orEmpty(),
+                lang = it.getString("lang"),
+                barcodeBase = it.intOrNull("barcode_base")?.takeIf { number -> number != 0 },
+                isMember = it.bool("is_member"),
+                isAssociated = it.bool("is_associated_people"),
+                parentId = it.intOrNull("parent_id"),
+            )
+        }
+    }
+
+    /** The household's partners: the cooperator [headId] and the people associated with them. */
+    suspend fun household(headId: Int): List<Int> = dataSource.withConnection { db ->
+        db.query(
+            "SELECT id FROM res_partner WHERE id = ? OR (parent_id = ? AND is_associated_people) ORDER BY id",
+            headId,
+            headId,
+        ) { it.getInt(1) }
+    }
+
+    /**
+     * Each month since [since] in which household [headId] shopped: its rank by
+     * amount paid and by number of tickets among every household that shopped
+     * that month (1 = the most), months in [zone]. Months with fewer than
+     * [minHouseholds] households are left out. Nothing about the others leaves.
+     */
+    suspend fun householdRanks(headId: Int, since: LocalDateTime, zone: String, minHouseholds: Int): List<MonthRank> =
+        dataSource.withConnection { db ->
+            db.query(
+                """
+                WITH tickets AS (
+                    SELECT CASE WHEN p.is_associated_people AND p.parent_id IS NOT NULL THEN p.parent_id ELSE p.id END
+                               AS household,
+                           date_trunc('month', (o.date_order AT TIME ZONE 'UTC') AT TIME ZONE ?)::date AS month,
+                           o.amount_total
+                      FROM pos_order o
+                      JOIN res_partner p ON p.id = o.partner_id
+                     WHERE o.state = ANY(?)
+                       AND o.date_order >= ?
+                ), households AS (
+                    SELECT household, month, SUM(amount_total) AS amount, COUNT(*) AS tickets
+                      FROM tickets
+                     GROUP BY household, month
+                ), ranked AS (
+                    SELECT household, month,
+                           COUNT(*) OVER (PARTITION BY month) AS households,
+                           RANK() OVER (PARTITION BY month ORDER BY amount DESC) AS amount_rank,
+                           RANK() OVER (PARTITION BY month ORDER BY tickets DESC) AS tickets_rank
+                      FROM households
+                )
+                SELECT month, households, amount_rank, tickets_rank
+                  FROM ranked
+                 WHERE household = ? AND households >= ?
+                 ORDER BY month
+                """,
+                zone,
+                PAID_STATES,
+                since,
+                headId,
+                minHouseholds,
+            ) {
+                MonthRank(
+                    month = it.getDate("month").toLocalDate(),
+                    households = it.getInt("households"),
+                    amountRank = it.getInt("amount_rank"),
+                    ordersRank = it.getInt("tickets_rank"),
+                )
+            }
+        }
+
+    /**
+     * Where household [headId] stood since [since], by amount paid and by number
+     * of tickets, among every household that shopped since then; `null` when it
+     * did not shop or fewer than [minHouseholds] did.
+     */
+    suspend fun householdRankSince(headId: Int, since: LocalDateTime, minHouseholds: Int): PeriodRank? =
+        dataSource.withConnection { db ->
+            db.queryOne(
+                """
+                WITH households AS (
+                    SELECT CASE WHEN p.is_associated_people AND p.parent_id IS NOT NULL THEN p.parent_id ELSE p.id END
+                               AS household,
+                           SUM(o.amount_total) AS amount, COUNT(*) AS tickets
+                      FROM pos_order o
+                      JOIN res_partner p ON p.id = o.partner_id
+                     WHERE o.state = ANY(?)
+                       AND o.date_order >= ?
+                     GROUP BY 1
+                ), ranked AS (
+                    SELECT household,
+                           COUNT(*) OVER () AS households,
+                           RANK() OVER (ORDER BY amount DESC) AS amount_rank,
+                           RANK() OVER (ORDER BY tickets DESC) AS tickets_rank
+                      FROM households
+                )
+                SELECT households, amount_rank, tickets_rank
+                  FROM ranked
+                 WHERE household = ? AND households >= ?
+                """,
+                PAID_STATES,
+                since,
+                headId,
+                minHouseholds,
+            ) {
+                PeriodRank(
+                    households = it.getInt("households"),
+                    amountRank = it.getInt("amount_rank"),
+                    ordersRank = it.getInt("tickets_rank"),
+                )
+            }
+        }
+
+    /** Paid tickets of [partnerIds] since [since], after [after] in (change date, id) order. */
+    suspend fun purchaseOrders(partnerIds: List<Int>, since: LocalDateTime, after: Key, limit: Int): List<Key> =
+        dataSource.withConnection { db ->
+            db.query(
+                """
+                SELECT id, changed
+                  FROM (SELECT id, COALESCE(write_date, create_date, $EPOCH) AS changed
+                          FROM pos_order
+                         WHERE partner_id = ANY(?)
+                           AND state = ANY(?)
+                           AND date_order >= ?) o
+                 WHERE (changed, id) > (?, ?)
+                 ORDER BY changed, id
+                 LIMIT ?
+                """,
+                partnerIds,
+                PAID_STATES,
+                since,
+                after.changed,
+                after.id,
+                limit,
+            ) { Key(it.dateTime("changed")!!, it.getInt("id")) }
+        }
+
+    suspend fun purchaseLines(orderIds: List<Int>, lang: String?): List<PurchaseLine> = dataSource.withConnection { db ->
+        db.query(
+            """
+            SELECT l.id, l.order_id, o.date_order, l.product_id, l.qty, l.price_subtotal_incl, pp.barcode,
+                   COALESCE(NULLIF(o.pos_reference, ''), o.name) AS order_ref, buyer.name AS buyer,
+                   COALESCE(NULLIF(tn.value, ''), pt.name) AS product_name,
+                   COALESCE(NULLIF(tu.value, ''), u.name) AS uom,
+                   COALESCE(NULLIF(tc.value, ''), pc.name, categ.name) AS category
+              FROM pos_order_line l
+              JOIN pos_order o ON o.id = l.order_id
+              JOIN product_product pp ON pp.id = l.product_id
+              JOIN product_template pt ON pt.id = pp.product_tmpl_id
+              JOIN product_category categ ON categ.id = pt.categ_id
+              JOIN uom_uom u ON u.id = pt.uom_id
+              LEFT JOIN pos_category pc ON pc.id = pt.pos_categ_id
+              LEFT JOIN res_partner buyer ON buyer.id = o.partner_id
+              ${translationJoin("tn", "product.template,name", "pt.id")}
+              ${translationJoin("tu", "uom.uom,name", "u.id")}
+              ${translationJoin("tc", "pos.category,name", "pc.id")}
+             WHERE l.order_id = ANY(?)
+             ORDER BY l.id
+            """,
+            lang,
+            lang,
+            lang,
+            orderIds,
+        ) {
+            PurchaseLine(
+                id = it.getInt("id"),
+                orderId = it.getInt("order_id"),
+                date = it.dateTime("date_order")!!,
+                orderRef = it.getString("order_ref"),
+                buyer = it.getString("buyer"),
+                productId = it.getInt("product_id"),
+                productName = it.getString("product_name"),
+                barcode = it.getString("barcode")?.takeIf(String::isNotEmpty),
+                uom = it.getString("uom"),
+                qty = it.decimal("qty"),
+                totalIncl = it.decimal("price_subtotal_incl"),
+                category = it.getString("category"),
+            )
+        }
+    }
+
+    /** The point of sale's pricelist (the first active point of sale's). */
+    suspend fun posPricelistId(): Int? = dataSource.withConnection { db ->
+        db.queryOne("SELECT pricelist_id FROM pos_config WHERE COALESCE(active, TRUE) ORDER BY id LIMIT 1") { it.getInt(1) }
+    }
+
+    /**
+     * Products after [after] in (change date, id) order. The change date is the
+     * latest of the variant's, the template's and their fixed prices' write dates.
+     * [onlyCatalogue] restricts to what the till sells (a first sync).
+     */
+    suspend fun productKeys(after: Key, companyId: Int, pricelistId: Int?, onlyCatalogue: Boolean, limit: Int): List<ProductKey> =
+        dataSource.withConnection { db ->
+            db.query(
+                """
+                SELECT id, changed, in_catalogue
+                  FROM (SELECT pp.id,
+                               GREATEST(COALESCE(pp.write_date, $EPOCH), COALESCE(pt.write_date, $EPOCH),
+                                        COALESCE(price_t.changed, $EPOCH), COALESCE(price_v.changed, $EPOCH)) AS changed,
+                               ($IN_CATALOGUE) AS in_catalogue
+                          FROM product_product pp
+                          JOIN product_template pt ON pt.id = pp.product_tmpl_id
+                          LEFT JOIN (SELECT product_tmpl_id, MAX(write_date) AS changed FROM product_pricelist_item
+                                      WHERE pricelist_id = ? AND applied_on = '1_product' GROUP BY product_tmpl_id) price_t
+                                 ON price_t.product_tmpl_id = pt.id
+                          LEFT JOIN (SELECT product_id, MAX(write_date) AS changed FROM product_pricelist_item
+                                      WHERE pricelist_id = ? AND applied_on = '0_product_variant' GROUP BY product_id) price_v
+                                 ON price_v.product_id = pp.id
+                         WHERE pt.company_id IS NULL OR pt.company_id = ?) p
+                 WHERE (changed, id) > (?, ?)
+                   AND (NOT ? OR in_catalogue)
+                 ORDER BY changed, id
+                 LIMIT ?
+                """,
+                pricelistId,
+                pricelistId,
+                companyId,
+                after.changed,
+                after.id,
+                onlyCatalogue,
+                limit,
+            ) { ProductKey(Key(it.dateTime("changed")!!, it.getInt("id")), it.bool("in_catalogue")) }
+        }
+
+    suspend fun products(ids: List<Int>, lang: String?): List<ProductRow> = dataSource.withConnection { db ->
+        db.query(
+            """
+            SELECT pp.id, pt.id AS template_id, pp.barcode, pt.list_price,
+                   COALESCE(NULLIF(tn.value, ''), pt.name) AS name,
+                   COALESCE(NULLIF(tc.value, ''), pc.name, categ.name) AS category,
+                   COALESCE(NULLIF(tu.value, ''), u.name) AS uom
+              FROM product_product pp
+              JOIN product_template pt ON pt.id = pp.product_tmpl_id
+              JOIN product_category categ ON categ.id = pt.categ_id
+              JOIN uom_uom u ON u.id = pt.uom_id
+              LEFT JOIN pos_category pc ON pc.id = pt.pos_categ_id
+              ${translationJoin("tn", "product.template,name", "pt.id")}
+              ${translationJoin("tc", "pos.category,name", "pc.id")}
+              ${translationJoin("tu", "uom.uom,name", "u.id")}
+             WHERE pp.id = ANY(?)
+            """,
+            lang,
+            lang,
+            lang,
+            ids,
+        ) {
+            ProductRow(
+                id = it.getInt("id"),
+                templateId = it.getInt("template_id"),
+                name = it.getString("name"),
+                barcode = it.getString("barcode")?.takeIf(String::isNotEmpty),
+                category = it.getString("category"),
+                uom = it.getString("uom"),
+                listPrice = it.decimal("list_price"),
+            )
+        }
+    }
+
+    /** Active taxes of the company, with their children for group taxes. */
+    suspend fun taxes(companyId: Int): Map<Int, Tax> = dataSource.withConnection { db ->
+        val children = db.query(
+            """
+            SELECT r.parent_tax, r.child_tax
+              FROM account_tax_filiation_rel r
+              JOIN account_tax child ON child.id = r.child_tax
+             WHERE COALESCE(child.active, TRUE)
+            """,
+        ) { it.getInt(1) to it.getInt(2) }.groupBy({ it.first }, { it.second })
+        db.query(
+            """
+            SELECT id, amount_type, amount, price_include, include_base_amount, sequence
+              FROM account_tax
+             WHERE company_id = ? AND COALESCE(active, TRUE)
+            """,
+            companyId,
+        ) {
+            val id = it.getInt("id")
+            Tax(
+                id = id,
+                amountType = it.getString("amount_type"),
+                amount = it.decimal("amount"),
+                priceInclude = it.bool("price_include"),
+                includeBaseAmount = it.bool("include_base_amount"),
+                sequence = it.getInt("sequence"),
+                childIds = children[id].orEmpty(),
+            )
+        }.associateBy(Tax::id)
+    }
+
+    /** Sale taxes of each template: `product_taxes_rel` links templates, not variants. */
+    suspend fun templateTaxes(templateIds: Collection<Int>): Map<Int, List<Int>> = dataSource.withConnection { db ->
+        db.query("SELECT prod_id, tax_id FROM product_taxes_rel WHERE prod_id = ANY(?)", templateIds.toList()) {
+            it.getInt(1) to it.getInt(2)
+        }.groupBy({ it.first }, { it.second })
+    }
+
+    /** Fixed prices of [pricelistId] valid on [day] for a quantity of one, variant rules first. */
+    suspend fun fixedPrices(pricelistId: Int, productIds: Collection<Int>, templateIds: Collection<Int>, day: LocalDate): List<FixedPrice> =
+        dataSource.withConnection { db ->
+            db.query(
+                """
+                SELECT product_id, product_tmpl_id, applied_on, fixed_price
+                  FROM product_pricelist_item
+                 WHERE pricelist_id = ?
+                   AND compute_price = 'fixed'
+                   AND ((applied_on = '0_product_variant' AND product_id = ANY(?))
+                     OR (applied_on = '1_product' AND product_tmpl_id = ANY(?)))
+                   AND COALESCE(min_quantity, 0) <= 1
+                   AND (date_start IS NULL OR date_start <= ?)
+                   AND (date_end IS NULL OR date_end >= ?)
+                 ORDER BY applied_on, min_quantity DESC NULLS LAST, id
+                """,
+                pricelistId,
+                productIds.toList(),
+                templateIds.toList(),
+                day,
+                day,
+            ) {
+                val onVariant = it.getString("applied_on") == "0_product_variant"
+                FixedPrice(
+                    productId = if (onVariant) it.intOrNull("product_id") else null,
+                    templateId = if (onVariant) null else it.intOrNull("product_tmpl_id"),
+                    price = it.decimal("fixed_price"),
+                )
+            }
+        }
+
+    /**
+     * Rules of [pricelistId] this server does not apply (anything but fixed
+     * prices on a product, and the plain "public price" global rule).
+     */
+    suspend fun unsupportedPricelistRules(pricelistId: Int): Int = dataSource.withConnection { db ->
+        db.queryOne(
+            """
+            SELECT COUNT(*)
+              FROM product_pricelist_item
+             WHERE pricelist_id = ?
+               AND NOT (compute_price = 'fixed' AND applied_on IN ('0_product_variant', '1_product'))
+               AND NOT (compute_price = 'formula' AND base = 'list_price' AND applied_on = '3_global'
+                        AND COALESCE(price_discount, 0) = 0 AND COALESCE(price_surcharge, 0) = 0
+                        AND COALESCE(price_round, 0) = 0)
+            """,
+            pricelistId,
+        ) { it.getInt(1) } ?: 0
+    }
+
+    /** Ids among [productIds] that have a picture, their own or their template's. */
+    suspend fun productsWithImage(products: Collection<ProductRow>): Set<Int> = dataSource.withConnection { db ->
+        val pictured = db.query(
+            """
+            SELECT res_model, res_id
+              FROM ir_attachment
+             WHERE (res_model = 'product.product' AND res_field = 'image_variant' AND res_id = ANY(?))
+                OR (res_model = 'product.template' AND res_field = 'image' AND res_id = ANY(?))
+            """,
+            products.map(ProductRow::id),
+            products.map(ProductRow::templateId),
+        ) { it.getString(1) to it.getInt(2) }.toSet()
+        products.filter { ("product.product" to it.id) in pictured || ("product.template" to it.templateId) in pictured }
+            .map(ProductRow::id)
+            .toSet()
+    }
+
+    /** The full-size picture of a product sold at the till: the variant's, else the template's. */
+    suspend fun productImage(productId: Int): Attachment? = dataSource.withConnection { db ->
+        val templateId = db.queryOne(
+            """
+            SELECT pt.id
+              FROM product_product pp
+              JOIN product_template pt ON pt.id = pp.product_tmpl_id
+             WHERE pp.id = ? AND pt.available_in_pos AND pt.sale_ok
+            """,
+            productId,
+        ) { it.getInt(1) } ?: return@withConnection null
+        db.queryOne(
+            """
+            SELECT id, store_fname, checksum, mimetype
+              FROM ir_attachment
+             WHERE (res_model = 'product.product' AND res_field = 'image_variant' AND res_id = ?)
+                OR (res_model = 'product.template' AND res_field = 'image' AND res_id = ?)
+             ORDER BY res_model = 'product.product' DESC, id DESC
+             LIMIT 1
+            """,
+            productId,
+            templateId,
+        ) { Attachment(it.getInt("id"), it.getString("store_fname"), it.getString("checksum"), it.getString("mimetype")) }
+    }
+
+    /** Content of an attachment kept in the database: Odoo 12 stores it base64-encoded in `db_datas`. */
+    suspend fun attachmentData(attachmentId: Int): ByteArray? = dataSource.withConnection { db ->
+        db.queryOne("SELECT db_datas FROM ir_attachment WHERE id = ?", attachmentId) { it.getBytes(1) }
+    }?.let { encoded ->
+        try {
+            java.util.Base64.getMimeDecoder().decode(encoded)
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+    }
+
+    private fun unavailable() =
+        ApiException(HttpStatusCode.ServiceUnavailable, "SERVICE_UNAVAILABLE", "The cooperative's data is being updated, try again later.")
+
+    private companion object {
+        val AVAILABILITY_TTL: Duration = Duration.ofSeconds(30)
+        val PAID_STATES = listOf("paid", "done", "invoiced")
+        const val EPOCH = "TIMESTAMP '1970-01-01'"
+
+        /** What makes a product part of the shop's catalogue. */
+        const val IN_CATALOGUE =
+            "COALESCE(pp.active, FALSE) AND COALESCE(pt.active, FALSE) AND COALESCE(pt.available_in_pos, FALSE) AND COALESCE(pt.sale_ok, FALSE)"
+
+        /** The translation of a model field in the language bound to the next parameter. */
+        fun translationJoin(alias: String, field: String, resId: String) =
+            "LEFT JOIN ir_translation $alias ON $alias.type = 'model' AND $alias.name = '$field' " +
+                "AND $alias.res_id = $resId AND $alias.lang = ?"
+    }
+}

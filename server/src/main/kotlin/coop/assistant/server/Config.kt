@@ -1,0 +1,56 @@
+package coop.assistant.server
+
+import java.nio.file.Path
+import java.time.Duration
+
+/** Connection to one PostgreSQL database. */
+data class DatabaseConfig(val url: String, val user: String, val password: String)
+
+data class ServerConfig(
+    /** The nightly copy of the Odoo 12 database, read only. */
+    val odoo: DatabaseConfig,
+    /** The server's own database: device tokens and consents. */
+    val store: DatabaseConfig,
+    val host: String = "127.0.0.1",
+    val port: Int = 8080,
+    /** Odoo's filestore for this database: the folder holding the `ab/abcdef…` files. */
+    val filestoreDir: Path? = null,
+    /** Where resized product pictures are kept. */
+    val imageCacheDir: Path? = null,
+    /** Peers allowed to state the client address in `X-Forwarded-For` (the reverse proxy). */
+    val trustedProxies: Set<String> = setOf("127.0.0.1", "0:0:0:0:0:0:0:1"),
+    val limits: Limits = Limits(),
+) {
+    companion object {
+        /** Reads the configuration from environment variables (see the server README). */
+        fun fromEnvironment(env: Map<String, String> = System.getenv()): ServerConfig {
+            fun required(name: String) = env[name]?.takeIf { it.isNotBlank() }
+                ?: error("Environment variable $name is required")
+            return ServerConfig(
+                odoo = DatabaseConfig(required("ODOO_DB_URL"), required("ODOO_DB_USER"), required("ODOO_DB_PASSWORD")),
+                store = DatabaseConfig(required("STORE_DB_URL"), required("STORE_DB_USER"), required("STORE_DB_PASSWORD")),
+                host = env["SERVER_HOST"] ?: "127.0.0.1",
+                port = env["SERVER_PORT"]?.toInt() ?: 8080,
+                filestoreDir = env["ODOO_FILESTORE_DIR"]?.takeIf { it.isNotBlank() }?.let(Path::of),
+                imageCacheDir = env["IMAGE_CACHE_DIR"]?.takeIf { it.isNotBlank() }?.let(Path::of),
+                trustedProxies = env["TRUSTED_PROXIES"]?.split(',')?.map(String::trim)?.filter(String::isNotEmpty)?.toSet()
+                    ?: setOf("127.0.0.1", "0:0:0:0:0:0:0:1"),
+            )
+        }
+    }
+}
+
+/** Values of the API contract, adjustable only for tests. */
+data class Limits(
+    val tokenValidity: Duration = Duration.ofDays(365),
+    val purchaseHistoryMonths: Long = 60,
+    /** A month's ranking is served only among at least this many households. */
+    val rankingMinHouseholds: Int = 20,
+    /** The cooperative's time zone, where a month begins and ends. */
+    val timeZone: String = "Europe/Paris",
+    val purchasePageOrders: Int = 100,
+    val productPageSize: Int = 500,
+    /** Final cursors stay this far behind the clock, so a late commit is never missed. */
+    val cursorSafetyMargin: Duration = Duration.ofMinutes(5),
+    val maxDeviceName: Int = 60,
+)

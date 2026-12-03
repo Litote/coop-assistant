@@ -1,0 +1,557 @@
+package coop.assistant.server.integration
+
+import coop.assistant.server.DatabaseConfig
+import coop.assistant.server.Limits
+import coop.assistant.server.ServerConfig
+import coop.assistant.server.Services
+import coop.assistant.server.coopApi
+import coop.assistant.server.dataSource
+import coop.assistant.server.odoo.OdooDatabase
+import coop.assistant.server.store.AppStore
+import io.ktor.client.HttpClient
+import io.ktor.client.request.get
+import io.ktor.client.request.header
+import io.ktor.client.request.options
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsBytes
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentType
+import io.ktor.server.testing.ApplicationTestBuilder
+import io.ktor.server.testing.testApplication
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import java.nio.file.Files
+import java.nio.file.Path
+import java.time.Clock
+import java.time.ZoneOffset
+import javax.imageio.ImageIO
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+private const val API = "/coop_app/v1"
+private const val PASSWORD = "coop-password-1"
+
+/** The whole API, served from the Odoo 12 fixture. */
+class ApiTest {
+    private val fixture = OdooFixture
+    private val clock = Clock.fixed(fixture.generatedAt.plusHours(1).toInstant(ZoneOffset.UTC), ZoneOffset.UTC)
+    private val cacheDir: Path = Files.createTempDirectory("image-cache")
+    private val filestoreDir: Path = Files.createTempDirectory("filestore")
+
+    private fun config(odoo: DatabaseConfig = fixture.odoo) = ServerConfig(
+        odoo = odoo,
+        store = fixture.store,
+        filestoreDir = filestoreDir,
+        imageCacheDir = cacheDir,
+        trustedProxies = setOf("localhost", "127.0.0.1"),
+        // Small pages, so that every test goes through paging.
+        limits = Limits(purchasePageOrders = 3, productPageSize = 4),
+    )
+
+    /** Fresh services (and login throttle) for each test, on pools shared by all tests. */
+    private fun services(config: ServerConfig = config()): Services {
+        val odoo = if (config.odoo == fixture.odoo) odooDatabase(clock) else OdooDatabase(notOdooPool, clock)
+        return Services(odoo, store, config, clock, "test")
+    }
+
+    private val services by lazy { services() }
+
+    private companion object {
+        val odooPool by lazy { dataSource(OdooFixture.odoo, "odoo", readOnly = true) }
+        val notOdooPool by lazy { dataSource(OdooFixture.notOdoo, "not-odoo", readOnly = true) }
+        val store by lazy { AppStore(dataSource(OdooFixture.store, "store", readOnly = false)).also(AppStore::migrate) }
+
+        fun odooDatabase(clock: Clock) = OdooDatabase(odooPool, clock)
+    }
+
+    private fun api(test: suspend ApplicationTestBuilder.() -> Unit) = testApplication {
+        application { coopApi(services) }
+        test()
+    }
+
+    @BeforeTest
+    fun emptyStore() {
+        store.migrate()
+        fixture.storeConnection().use { it.createStatement().execute("TRUNCATE device_token, purchase_consent") }
+    }
+
+    // --- helpers -------------------------------------------------------------
+
+    private suspend fun HttpResponse.json(): JsonObject = Json.parseToJsonElement(bodyAsText()).jsonObject
+
+    private suspend fun HttpResponse.errorCode(): String = json()["error"]!!.jsonObject["code"]!!.jsonPrimitive.content
+
+    private val JsonElement.text: String? get() = if (this is JsonNull) null else jsonPrimitive.content
+
+    private suspend fun HttpClient.login(login: String, password: String = PASSWORD, address: String? = null): HttpResponse =
+        post("$API/login") {
+            contentType(ContentType.Application.Json)
+            address?.let { header("X-Forwarded-For", it) }
+            setBody("""{"login": "$login", "password": "$password", "device_name": "Test phone"}""")
+        }
+
+    private suspend fun HttpClient.token(login: String): String {
+        val response = login(login)
+        assertEquals(HttpStatusCode.OK, response.status, response.bodyAsText())
+        return response.json()["token"]!!.jsonPrimitive.content
+    }
+
+    private suspend fun HttpClient.call(path: String, token: String?, body: String? = null): HttpResponse {
+        val block: io.ktor.client.request.HttpRequestBuilder.() -> Unit = {
+            token?.let { header(HttpHeaders.Authorization, "Bearer $it") }
+            body?.let {
+                contentType(ContentType.Application.Json)
+                setBody(it)
+            }
+        }
+        return if (body == null && !path.endsWith("logout")) get("$API$path", block) else post("$API$path", block)
+    }
+
+    private suspend fun HttpClient.consent(token: String, enabled: Boolean = true) {
+        assertEquals(HttpStatusCode.OK, call("/me/consent", token, """{"purchase_history": $enabled}""").status)
+    }
+
+    /** Every page of [path], following the cursors from [cursor]; returns the items and the last cursor. */
+    private suspend fun HttpClient.sync(path: String, token: String, items: String, cursor: String? = null): Pair<List<JsonObject>, String?> {
+        val collected = mutableListOf<JsonObject>()
+        var next = cursor
+        do {
+            val response = call(path + (next?.let { "?cursor=$it" } ?: ""), token)
+            assertEquals(HttpStatusCode.OK, response.status, response.bodyAsText())
+            val body = response.json()
+            collected += body[items]!!.jsonArray.map { it.jsonObject }
+            next = body["next_cursor"]!!.text
+        } while (body["has_more"]!!.jsonPrimitive.boolean)
+        return collected to next
+    }
+
+    // --- discovery -----------------------------------------------------------
+
+    @Test
+    fun `discovery describes the cooperative and the API`() = api {
+        val body = client.get("/.well-known/coop-app.json").json()
+        assertEquals("Ma Coop (test)", body["name"]!!.text)
+        assertEquals(1, body["api_version"]!!.jsonPrimitive.int)
+        assertEquals("/coop_app/v1", body["api_base"]!!.text)
+        assertEquals("test", body["module_version"]!!.text)
+        assertEquals(listOf("purchases", "products", "ranking"), body["features"]!!.jsonArray.map { it.text })
+    }
+
+    @Test
+    fun `answers 503 while the copy is not an Odoo 12 database`() = testApplication {
+        application { coopApi(services(config(odoo = fixture.notOdoo))) }
+        val response = client.get("/.well-known/coop-app.json")
+        assertEquals(HttpStatusCode.ServiceUnavailable, response.status)
+        assertEquals("SERVICE_UNAVAILABLE", response.errorCode())
+    }
+
+    @Test
+    fun `any origin may call the API`() = api {
+        val response = client.get("/.well-known/coop-app.json") { header(HttpHeaders.Origin, "https://app.example") }
+        assertEquals("*", response.headers[HttpHeaders.AccessControlAllowOrigin])
+        val preflight = client.options("$API/me") {
+            header(HttpHeaders.Origin, "https://app.example")
+            header(HttpHeaders.AccessControlRequestMethod, "GET")
+            header(HttpHeaders.AccessControlRequestHeaders, "authorization")
+        }
+        assertEquals(HttpStatusCode.OK, preflight.status)
+        assertEquals("*", preflight.headers[HttpHeaders.AccessControlAllowOrigin])
+        assertTrue(preflight.headers[HttpHeaders.AccessControlAllowHeaders].orEmpty().contains("Authorization", ignoreCase = true))
+    }
+
+    // --- authentication ------------------------------------------------------
+
+    @Test
+    fun `a cooperator logs in with their Odoo password`() = api {
+        val token = client.token("alice@example.org")
+        assertEquals(HttpStatusCode.OK, client.call("/me", token).status)
+    }
+
+    @Test
+    fun `a person associated with a cooperator may log in`() = api {
+        client.token("arthur@example.org")
+    }
+
+    @Test
+    fun `wrong credentials are refused alike`() = api {
+        for (response in listOf(
+            client.login("alice@example.org", "wrong"),
+            client.login("nobody@example.org"),
+            client.login("eve@example.org"), // archived account
+            client.login("ALICE@example.org"), // logins are exact, as in Odoo 12
+        )) {
+            assertEquals(HttpStatusCode.Unauthorized, response.status)
+            assertEquals("INVALID_CREDENTIALS", response.errorCode())
+        }
+    }
+
+    @Test
+    fun `someone who is not a cooperator is refused`() = api {
+        val response = client.login("dan@example.org")
+        assertEquals(HttpStatusCode.Forbidden, response.status)
+        assertEquals("NOT_A_MEMBER", response.errorCode())
+    }
+
+    @Test
+    fun `a malformed login request is refused`() = api {
+        for (body in listOf("""{"login": "alice@example.org"}""", """{"login": 3, "password": "x"}""", "not json", "[]")) {
+            val response = client.post("$API/login") {
+                contentType(ContentType.Application.Json)
+                setBody(body)
+            }
+            assertEquals(HttpStatusCode.BadRequest, response.status, body)
+            assertEquals("INVALID_PAYLOAD", response.errorCode())
+        }
+    }
+
+    @Test
+    fun `repeated failures from one address are throttled, behind the proxy too`() = api {
+        repeat(5) { client.login("alice@example.org", "wrong", address = "192.0.2.10") }
+        val blocked = client.login("alice@example.org", address = "192.0.2.10")
+        assertEquals(HttpStatusCode.Unauthorized, blocked.status)
+        assertEquals(HttpStatusCode.OK, client.login("alice@example.org", address = "192.0.2.11").status)
+    }
+
+    @Test
+    fun `every other route needs a valid token`() = api {
+        for (path in listOf("/me", "/purchases", "/products", "/products/1/image")) {
+            for (token in listOf(null, "not-a-token")) {
+                val response = client.call(path, token)
+                assertEquals(HttpStatusCode.Unauthorized, response.status, path)
+                assertEquals("UNAUTHORIZED", response.errorCode())
+            }
+        }
+    }
+
+    @Test
+    fun `logout revokes the token used, not the others`() = api {
+        val phone = client.token("alice@example.org")
+        val tablet = client.token("alice@example.org")
+        assertEquals(HttpStatusCode.OK, client.call("/logout", phone).status)
+        assertEquals(HttpStatusCode.Unauthorized, client.call("/me", phone).status)
+        assertEquals(HttpStatusCode.OK, client.call("/me", tablet).status)
+    }
+
+    @Test
+    fun `a token stops working when the account changes in the next copy`() = api {
+        val token = client.token("bob@example.org")
+        fixture.odooConnection().use { db ->
+            db.createStatement().execute("UPDATE res_users SET login = 'robert@example.org' WHERE login = 'bob@example.org'")
+            try {
+                assertEquals(HttpStatusCode.Unauthorized, client.call("/me", token).status)
+            } finally {
+                db.createStatement().execute("UPDATE res_users SET login = 'bob@example.org' WHERE login = 'robert@example.org'")
+            }
+            db.createStatement().execute("UPDATE res_partner SET is_member = FALSE WHERE name = 'Bob'")
+            try {
+                assertEquals(HttpStatusCode.Unauthorized, client.call("/me", token).status)
+            } finally {
+                db.createStatement().execute("UPDATE res_partner SET is_member = TRUE WHERE name = 'Bob'")
+            }
+        }
+        assertEquals(HttpStatusCode.OK, client.call("/me", token).status)
+    }
+
+    // --- member --------------------------------------------------------------
+
+    @Test
+    fun `me gives the name, the member number and the consent`() = api {
+        val token = client.token("alice@example.org")
+        val me = client.call("/me", token).json()
+        assertEquals("Alice", me["name"]!!.text)
+        assertEquals("1001", me["member_number"]!!.text)
+        assertFalse(me["purchase_history_consent"]!!.jsonPrimitive.boolean)
+        val enabled = client.call("/me/consent", token, """{"purchase_history": true}""").json()
+        assertTrue(enabled["purchase_history_consent"]!!.jsonPrimitive.boolean)
+        assertTrue(client.call("/me", token).json()["purchase_history_consent"]!!.jsonPrimitive.boolean)
+        val invalid = client.call("/me/consent", token, """{"purchase_history": "yes"}""")
+        assertEquals(HttpStatusCode.BadRequest, invalid.status)
+        assertEquals("INVALID_PAYLOAD", invalid.errorCode())
+    }
+
+    // --- purchases -----------------------------------------------------------
+
+    @Test
+    fun `purchases need the member's consent`() = api {
+        val token = client.token("alice@example.org")
+        val response = client.call("/purchases", token)
+        assertEquals(HttpStatusCode.Forbidden, response.status)
+        assertEquals("CONSENT_REQUIRED", response.errorCode())
+    }
+
+    @Test
+    fun `purchases are the paid tickets of the last five years`() = api {
+        val token = client.token("alice@example.org")
+        client.consent(token)
+        val (lines, _) = client.sync("/purchases", token, "lines")
+        // Four paid tickets: the draft, the cancelled and the 2000-day-old ones are left out.
+        assertEquals(4, lines.map { it["order_id"]!!.jsonPrimitive.int }.toSet().size)
+        assertEquals(9, lines.size)
+        val coffee = lines.first { it["barcode"]!!.text == "3760000000017" }
+        assertEquals("Café moulu 250g", coffee["product_name"]!!.text)
+        // The category the catalogue gives the product, for each line.
+        val catalogue = client.sync("/products", token, "products").first
+        for (line in lines) {
+            val product = catalogue.singleOrNull { it["id"] == line["product_id"] } ?: continue
+            assertEquals(product["category"]!!.text, line["category"]!!.text)
+        }
+        assertTrue(lines.all { !it["category"]!!.text.isNullOrEmpty() })
+        assertEquals(4.9, coffee["total_incl"]!!.jsonPrimitive.double)
+        assertTrue(Regex("""\d{4}-\d\d-\d\d \d\d:\d\d:\d\d""").matches(coffee["date"]!!.text!!))
+        val carrots = lines.first { it["product_name"]!!.text == "Carottes" }
+        assertNull(carrots["barcode"]!!.text)
+        assertEquals("kg", carrots["uom"]!!.text)
+        assertEquals(0.75, carrots["qty"]!!.jsonPrimitive.double)
+        val returned = lines.single { it["qty"]!!.jsonPrimitive.double < 0 }
+        assertEquals(-1.25, returned["total_incl"]!!.jsonPrimitive.double)
+    }
+
+    @Test
+    fun `the household shares the purchases of the members who consented`() = api {
+        val alice = client.token("alice@example.org")
+        val arthur = client.token("arthur@example.org")
+        client.consent(alice)
+        val (aliceAlone, cursor) = client.sync("/purchases", alice, "lines")
+        assertEquals(4, aliceAlone.map { it["order_id"] }.toSet().size)
+
+        // Arthur consents: Alice's next sync starts over to include his older tickets.
+        client.consent(arthur)
+        val (household, _) = client.sync("/purchases", alice, "lines", cursor)
+        assertEquals(6, household.map { it["order_id"] }.toSet().size)
+        // Each ticket says whose it is, and its reference as printed by the till.
+        assertEquals(setOf("Alice", "Arthur"), household.map { it["buyer"]!!.text }.toSet())
+        assertEquals(6, household.map { it["order_ref"]!!.text }.toSet().size)
+        assertTrue(household.all { line -> household.filter { it["order_id"] == line["order_id"] }.all { it["order_ref"] == line["order_ref"] } })
+        val (arthurView, _) = client.sync("/purchases", arthur, "lines")
+        assertEquals(household.map { it["id"] }.toSet(), arthurView.map { it["id"] }.toSet())
+
+        // Bob's associate Zoé never consented (she has no account): only Bob's own tickets.
+        val bob = client.token("bob@example.org")
+        client.consent(bob)
+        val (bobLines, _) = client.sync("/purchases", bob, "lines")
+        assertEquals(8, bobLines.size)
+        assertTrue(bobLines.none { it["product_name"]!!.text == "Miel 500g" })
+    }
+
+    @Test
+    fun `a cursor computed for another history window starts over`() {
+        val narrow = services(config().copy(limits = config().limits.copy(purchaseHistoryMonths = 1)))
+        var token = ""
+        var cursor: String? = null
+        testApplication {
+            application { coopApi(narrow) }
+            token = client.token("bob@example.org")
+            client.consent(token)
+            val (recent, last) = client.sync("/purchases", token, "lines")
+            assertTrue(recent.size < 8, "a one-month window leaves older tickets out")
+            cursor = last
+        }
+        // The window widens: the next sync serves the whole history again.
+        api {
+            val (all, _) = client.sync("/purchases", token, "lines", cursor)
+            assertEquals(8, all.size)
+        }
+    }
+
+    @Test
+    fun `the ranking places the household among every household, and nothing more`() {
+        // The fixture has a handful of households: lower the threshold to see ranks.
+        val everyone = services(config().copy(limits = config().limits.copy(rankingMinHouseholds = 1)))
+        testApplication {
+            application { coopApi(everyone) }
+            val alice = client.token("alice@example.org")
+            assertEquals("CONSENT_REQUIRED", client.call("/purchases/ranking", alice).errorCode())
+            client.consent(alice)
+            val body = client.call("/purchases/ranking", alice).json()
+            assertEquals(setOf("months", "last_year"), body.keys)
+            val year = body["last_year"]!!.jsonObject
+            assertEquals(setOf("households", "amount_rank", "orders_rank"), year.keys)
+            assertTrue(year["amount_rank"]!!.jsonPrimitive.int in 1..year["households"]!!.jsonPrimitive.int)
+            val months = body["months"]!!.jsonArray.map { it.jsonObject }
+            assertTrue(months.isNotEmpty())
+            for (month in months) {
+                assertEquals(setOf("month", "households", "amount_rank", "orders_rank"), month.keys)
+                assertTrue(Regex("""\d{4}-\d\d""").matches(month["month"]!!.text!!))
+                val households = month["households"]!!.jsonPrimitive.int
+                assertTrue(month["amount_rank"]!!.jsonPrimitive.int in 1..households)
+                assertTrue(month["orders_rank"]!!.jsonPrimitive.int in 1..households)
+            }
+            // Arthur is in Alice's household: the same ranks.
+            val arthur = client.token("arthur@example.org")
+            client.consent(arthur)
+            assertEquals(body, client.call("/purchases/ranking", arthur).json())
+        }
+    }
+
+    @Test
+    fun `no ranking among too few households`() = api {
+        val alice = client.token("alice@example.org")
+        client.consent(alice)
+        val body = client.call("/purchases/ranking", alice).json()
+        assertEquals(0, body["months"]!!.jsonArray.size)
+        assertEquals(JsonNull, body["last_year"])
+    }
+
+    @Test
+    fun `a member who withdraws consent is no longer shared`() = api {
+        val alice = client.token("alice@example.org")
+        val arthur = client.token("arthur@example.org")
+        client.consent(alice)
+        client.consent(arthur)
+        client.consent(arthur, enabled = false)
+        val (lines, _) = client.sync("/purchases", alice, "lines")
+        assertEquals(4, lines.map { it["order_id"] }.toSet().size)
+        assertEquals("CONSENT_REQUIRED", client.call("/purchases", arthur).errorCode())
+    }
+
+    @Test
+    fun `an incremental sync serves only what changed`() = api {
+        val bob = client.token("bob@example.org")
+        client.consent(bob)
+        val (all, cursor) = client.sync("/purchases", bob, "lines")
+        assertEquals(8, all.size)
+        val again = client.call("/purchases?cursor=$cursor", bob).json()
+        assertEquals(0, again["lines"]!!.jsonArray.size)
+        assertEquals(cursor, again["next_cursor"]!!.text)
+        assertFalse(again["has_more"]!!.jsonPrimitive.boolean)
+        val invalid = client.call("/purchases?cursor=garbage", bob)
+        assertEquals(HttpStatusCode.BadRequest, invalid.status)
+        assertEquals("INVALID_CURSOR", invalid.errorCode())
+    }
+
+    // --- products ------------------------------------------------------------
+
+    @Test
+    fun `the catalogue lists what the till sells, at Odoo's price`() = api {
+        val token = client.token("alice@example.org")
+        val (products, cursor) = client.sync("/products", token, "products")
+        val byBarcode = products.associateBy { it["barcode"]!!.text }
+        assertNotNull(cursor)
+        for (left in listOf("3760000000178", "3760000000185", "3760000000192")) {
+            assertFalse(left in byBarcode, "$left should not be listed")
+        }
+        val coffee = byBarcode.getValue("3760000000017")
+        assertEquals("Café moulu 250g", coffee["name"]!!.text)
+        assertEquals("Épicerie", coffee["category"]!!.text)
+        assertTrue(coffee["has_image"]!!.jsonPrimitive.boolean)
+        assertTrue(coffee["active"]!!.jsonPrimitive.boolean)
+        assertEquals("Household", byBarcode.getValue("3760000000086")["category"]!!.text)
+        assertFalse(byBarcode.getValue("3760000000086")["has_image"]!!.jsonPrimitive.boolean)
+        assertEquals("kg", products.single { it["name"]!!.text == "Carottes" }["uom"]!!.text)
+
+        val listed = products.associate { it["id"]!!.jsonPrimitive.int to it["price_incl"]!!.jsonPrimitive.double }
+        val expected = fixture.expectedPrices.filterKeys { it in listed }
+        assertEquals(9, expected.size)
+        assertEquals(expected, listed.filterKeys { it in expected })
+    }
+
+    @Test
+    fun `a product leaving the catalogue is served inactive to the next sync`() = api {
+        val token = client.token("alice@example.org")
+        val (_, cursor) = client.sync("/products", token, "products")
+        val jam = fixture.productId("3760000000161")
+        fixture.odooConnection().use { db ->
+            val update = "UPDATE product_template SET available_in_pos = ?, write_date = ? " +
+                "WHERE id = (SELECT product_tmpl_id FROM product_product WHERE id = $jam)"
+            fun set(available: Boolean, at: java.time.LocalDateTime) = db.prepareStatement(update).use {
+                it.setBoolean(1, available)
+                it.setObject(2, at)
+                it.executeUpdate()
+            }
+            val original = fixture.generatedAt
+            // After the cursor of the first sync (which began an hour after the fixture).
+            set(false, fixture.generatedAt.plusMinutes(58))
+            try {
+                val (changed, _) = client.sync("/products", token, "products", cursor)
+                val served = changed.single { it["id"]!!.jsonPrimitive.int == jam }
+                assertFalse(served["active"]!!.jsonPrimitive.boolean)
+            } finally {
+                set(true, original)
+            }
+        }
+    }
+
+    @Test
+    fun `an invalid product cursor is refused`() = api {
+        val token = client.token("alice@example.org")
+        val response = client.call("/products?cursor=garbage", token)
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        assertEquals("INVALID_CURSOR", response.errorCode())
+    }
+
+    // --- images --------------------------------------------------------------
+
+    @Test
+    fun `a product picture is scaled down to 256 px and cached`() = api {
+        val token = client.token("alice@example.org")
+        val coffee = fixture.productId("3760000000017")
+        val response = client.call("/products/$coffee/image", token)
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertEquals(ContentType.Image.PNG, response.contentType()?.withoutParameters())
+        val image = ImageIO.read(response.bodyAsBytes().inputStream())
+        assertEquals(256 to 171, image.width to image.height)
+        assertEquals(1, Files.list(cacheDir).count())
+        assertEquals(HttpStatusCode.OK, client.call("/products/$coffee/image", token).status)
+
+        val milk = ImageIO.read(client.call("/products/${fixture.productId("3760000000031")}/image", token).bodyAsBytes().inputStream())
+        assertEquals(40 to 40, milk.width to milk.height, "never enlarged")
+    }
+
+    @Test
+    fun `pictures may come from the filestore`() = api {
+        val token = client.token("alice@example.org")
+        val milk = fixture.productId("3760000000031")
+        val name = "ab/ab" + "0".repeat(38)
+        Files.createDirectories(filestoreDir.resolve("ab"))
+        val png = java.io.ByteArrayOutputStream().also {
+            ImageIO.write(java.awt.image.BufferedImage(300, 600, java.awt.image.BufferedImage.TYPE_INT_RGB), "png", it)
+        }.toByteArray()
+        Files.write(filestoreDir.resolve(name), png)
+        fixture.odooConnection().use { db ->
+            val update = "UPDATE ir_attachment SET store_fname = ?, checksum = ? WHERE res_model = 'product.template' AND res_field = 'image' " +
+                "AND res_id = (SELECT product_tmpl_id FROM product_product WHERE id = $milk)"
+            val original = db.createStatement().executeQuery(
+                "SELECT checksum FROM ir_attachment WHERE res_model = 'product.template' AND res_field = 'image' " +
+                    "AND res_id = (SELECT product_tmpl_id FROM product_product WHERE id = $milk)",
+            ).use { it.next(); it.getString(1) }
+            db.prepareStatement(update).use { it.setString(1, name); it.setString(2, "1".repeat(40)); it.executeUpdate() }
+            try {
+                val image = ImageIO.read(client.call("/products/$milk/image", token).bodyAsBytes().inputStream())
+                assertEquals(128 to 256, image.width to image.height)
+            } finally {
+                db.prepareStatement(update).use { it.setString(1, null); it.setString(2, original); it.executeUpdate() }
+            }
+        }
+    }
+
+    @Test
+    fun `no picture, no product or a product off the till answer 404`() = api {
+        val token = client.token("alice@example.org")
+        for (path in listOf("3760000000086", "3760000000178").map { "/products/${fixture.productId(it)}/image" } + "/products/999999/image") {
+            val response = client.call(path, token)
+            assertEquals(HttpStatusCode.NotFound, response.status, path)
+            assertEquals("NOT_FOUND", response.errorCode())
+        }
+        assertNotEquals(HttpStatusCode.OK, client.call("/products/abc/image", token).status)
+    }
+}

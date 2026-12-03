@@ -1,0 +1,101 @@
+package coop.assistant.server.api
+
+import io.ktor.http.HttpStatusCode
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+/** An error answered as `{"error": {"code", "message"}}` (docs/api.md). */
+class ApiException(val status: HttpStatusCode, val code: String, override val message: String) : RuntimeException(message)
+
+@Serializable
+data class ErrorBody(val error: ErrorDetail)
+
+@Serializable
+data class ErrorDetail(val code: String, val message: String)
+
+@Serializable
+data class Discovery(
+    val name: String,
+    @SerialName("api_version") val apiVersion: Int,
+    @SerialName("api_base") val apiBase: String,
+    @SerialName("module_version") val moduleVersion: String,
+    val features: List<String>,
+)
+
+@Serializable
+data class TokenBody(val token: String)
+
+@Serializable
+data class MeBody(
+    val name: String,
+    @SerialName("member_number") val memberNumber: String?,
+    @SerialName("purchase_history_consent") val purchaseHistoryConsent: Boolean,
+)
+
+@Serializable
+data class PurchaseLineBody(
+    val id: Int,
+    @SerialName("order_id") val orderId: Int,
+    val date: String,
+    @SerialName("order_ref") val orderRef: String,
+    val buyer: String?,
+    @SerialName("product_id") val productId: Int,
+    @SerialName("product_name") val productName: String,
+    val barcode: String?,
+    val uom: String,
+    val qty: Double,
+    @SerialName("total_incl") val totalIncl: Double,
+    val category: String,
+)
+
+@Serializable
+data class MonthRankBody(
+    /** `YYYY-MM`, in the cooperative's time zone. */
+    val month: String,
+    val households: Int,
+    @SerialName("amount_rank") val amountRank: Int,
+    @SerialName("orders_rank") val ordersRank: Int,
+)
+
+@Serializable
+data class PeriodRankBody(
+    val households: Int,
+    @SerialName("amount_rank") val amountRank: Int,
+    @SerialName("orders_rank") val ordersRank: Int,
+)
+
+@Serializable
+data class RankingBody(
+    val months: List<MonthRankBody>,
+    /** The last twelve months, rolling. */
+    @SerialName("last_year") val lastYear: PeriodRankBody?,
+)
+
+@Serializable
+data class PurchasesBody(
+    val lines: List<PurchaseLineBody>,
+    @SerialName("next_cursor") val nextCursor: String?,
+    @SerialName("has_more") val hasMore: Boolean,
+)
+
+@Serializable
+data class ProductBody(
+    val id: Int,
+    val name: String,
+    val barcode: String?,
+    val category: String,
+    val uom: String,
+    @SerialName("price_incl") val priceIncl: Double,
+    @SerialName("has_image") val hasImage: Boolean,
+    val active: Boolean,
+)
+
+@Serializable
+data class ProductsBody(
+    val products: List<ProductBody>,
+    @SerialName("next_cursor") val nextCursor: String?,
+    @SerialName("has_more") val hasMore: Boolean,
+)
+
+@Serializable
+class EmptyBody
