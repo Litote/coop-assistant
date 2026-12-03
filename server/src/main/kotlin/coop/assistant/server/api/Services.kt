@@ -1,0 +1,221 @@
+package coop.assistant.server.api
+
+import coop.assistant.server.Limits
+import coop.assistant.server.auth.Member
+import coop.assistant.server.odoo.Cursor
+import coop.assistant.server.odoo.Key
+import coop.assistant.server.odoo.OdooDatabase
+import coop.assistant.server.odoo.ProductRow
+import coop.assistant.server.odoo.TaxCalculator
+import coop.assistant.server.store.AppStore
+import io.ktor.http.HttpStatusCode
+import java.math.BigDecimal
+import java.security.MessageDigest
+import java.time.Clock
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+
+private fun invalidCursor() = ApiException(HttpStatusCode.BadRequest, "INVALID_CURSOR", "Unknown cursor.")
+
+/** The final position a cursor may point to: [key], held back by the safety margin. */
+private fun settled(key: Key, now: LocalDateTime, limits: Limits): Key {
+    val limit = now - limits.cursorSafetyMargin
+    return if (key.changed <= limit) key else Key(limit, 0)
+}
+
+/** `/me` and the purchase history consent. */
+class MemberService(private val store: AppStore, private val clock: Clock) {
+    suspend fun me(member: Member): MeBody = MeBody(
+        name = member.partner.name,
+        memberNumber = member.partner.barcodeBase?.toString(),
+        purchaseHistoryConsent = member.partner.id in store.consenting(listOf(member.partner.id)),
+    )
+
+    suspend fun setConsent(member: Member, enabled: Boolean): MeBody {
+        store.setConsent(member.partner.id, enabled, clock.instant())
+        return me(member)
+    }
+}
+
+/**
+ * The household's point-of-sale purchases.
+ *
+ * A household is a cooperator and the people associated with them. Each
+ * member's tickets are shared with the others only once that member enabled
+ * their own purchase history; the reader must have enabled theirs.
+ */
+class PurchaseService(
+    private val odoo: OdooDatabase,
+    private val store: AppStore,
+    private val clock: Clock,
+    private val limits: Limits,
+) {
+    suspend fun purchases(member: Member, cursorText: String?): PurchasesBody {
+        val household = odoo.household(member.partner.householdHeadId).toSet() + member.partner.id
+        val partners = store.consenting(household).sorted()
+        if (member.partner.id !in partners) {
+            throw ApiException(HttpStatusCode.Forbidden, "CONSENT_REQUIRED", "Purchase history is not enabled for this member.")
+        }
+        val scope = fingerprint(partners, limits.purchaseHistoryMonths)
+        val received = cursorText?.let { Cursor.decode(it) ?: throw invalidCursor() }
+        // A cursor computed for other partners (someone joined or left the
+        // household, or changed their consent) or another history window
+        // restarts the history: the older tickets would otherwise never be
+        // served. Lines are upserted by id.
+        val after = received?.takeIf { it.scope == scope }?.key ?: Key.START
+        val now = LocalDateTime.now(clock.withZone(ZoneOffset.UTC))
+        val orders = odoo.purchaseOrders(partners, now.minusMonths(limits.purchaseHistoryMonths), after, limits.purchasePageOrders + 1)
+        val hasMore = orders.size > limits.purchasePageOrders
+        val page = orders.take(limits.purchasePageOrders)
+        val nextCursor = when {
+            page.isEmpty() -> received?.let { Cursor(after, scope = scope).encode() }
+            hasMore -> Cursor(page.last(), scope = scope).encode()
+            else -> Cursor(settled(page.last(), now, limits), scope = scope).encode()
+        }
+        val position = page.withIndex().associate { (index, key) -> key.id to index }
+        val lines = if (page.isEmpty()) emptyList() else odoo.purchaseLines(page.map(Key::id), member.partner.lang)
+        return PurchasesBody(
+            lines = lines.sortedWith(compareBy({ position.getValue(it.orderId) }, { it.id })).map {
+                PurchaseLineBody(
+                    id = it.id,
+                    orderId = it.orderId,
+                    date = ODOO_DATETIME.format(it.date),
+                    orderRef = it.orderRef,
+                    buyer = it.buyer,
+                    productId = it.productId,
+                    productName = it.productName,
+                    barcode = it.barcode,
+                    uom = it.uom,
+                    qty = it.qty.toDouble(),
+                    totalIncl = it.totalIncl.toDouble(),
+                    category = it.category,
+                )
+            },
+            nextCursor = nextCursor,
+            hasMore = hasMore,
+        )
+    }
+
+    private fun fingerprint(partners: List<Int>, historyMonths: Long): String =
+        MessageDigest.getInstance("SHA-256").digest("${partners.joinToString(",")};$historyMonths".toByteArray())
+            .take(8).joinToString("") { "%02x".format(it) }
+
+    private companion object {
+        val ODOO_DATETIME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+    }
+}
+
+/** The products sold at the till, with their public price taxes included. */
+class CatalogueService(
+    private val odoo: OdooDatabase,
+    private val clock: Clock,
+    private val limits: Limits,
+) {
+    suspend fun products(member: Member, cursorText: String?): ProductsBody {
+        val now = LocalDateTime.now(clock.withZone(ZoneOffset.UTC))
+        val cursor = if (cursorText == null) Cursor(Key.START, bootstrapStart = now) else Cursor.decode(cursorText) ?: throw invalidCursor()
+        val company = odoo.company()
+        val pricelistId = odoo.posPricelistId()
+        // A first sync (all its pages) lists the catalogue only; afterwards,
+        // products that left it are served too (inactive) so the app drops them.
+        val rows = odoo.productKeys(cursor.key, company.id, pricelistId, cursor.bootstrapStart != null, limits.productPageSize + 1)
+        val hasMore = rows.size > limits.productPageSize
+        val page = rows.take(limits.productPageSize)
+        val last = page.lastOrNull()?.key ?: cursor.key
+        val nextCursor = when {
+            hasMore -> Cursor(last, cursor.bootstrapStart).encode()
+            // First sync complete: from now on, serve what changed since it began.
+            cursor.bootstrapStart != null -> Cursor(Key(cursor.bootstrapStart - limits.cursorSafetyMargin, 0)).encode()
+            page.isNotEmpty() -> Cursor(settled(last, now, limits)).encode()
+            else -> cursorText
+        }
+        val products = odoo.products(page.map { it.key.id }, member.partner.lang).associateBy { it.id }
+        val withImage = odoo.productsWithImage(products.values)
+        val calculator = TaxCalculator(odoo.taxes(company.id), company.currencyRounding, company.roundGlobally)
+        val priced = prices(products.values, pricelistId, now.toLocalDate(), calculator)
+        return ProductsBody(
+            products = page.mapNotNull { row ->
+                val product = products[row.key.id] ?: return@mapNotNull null
+                ProductBody(
+                    id = product.id,
+                    name = product.name,
+                    barcode = product.barcode,
+                    category = product.category,
+                    uom = product.uom,
+                    priceIncl = priced.getValue(product.id).toDouble(),
+                    hasImage = product.id in withImage,
+                    active = row.inCatalogue,
+                )
+            },
+            nextCursor = nextCursor,
+            hasMore = hasMore,
+        )
+    }
+
+    /** Public price of one unit, taxes included: the pricelist's fixed price if any, else the list price. */
+    private suspend fun prices(
+        products: Collection<ProductRow>,
+        pricelistId: Int?,
+        day: LocalDate,
+        calculator: TaxCalculator,
+    ): Map<Int, BigDecimal> {
+        if (products.isEmpty()) return emptyMap()
+        val templateIds = products.map(ProductRow::templateId).toSet()
+        val taxes = odoo.templateTaxes(templateIds)
+        val fixed = pricelistId?.let { odoo.fixedPrices(it, products.map(ProductRow::id), templateIds, day) }.orEmpty()
+        return products.associate { product ->
+            // Variant rules come first, as in Odoo's pricelists.
+            val price = fixed.firstOrNull { it.productId == product.id }?.price
+                ?: fixed.firstOrNull { it.templateId == product.templateId }?.price
+                ?: product.listPrice
+            product.id to calculator.totalIncluded(price, taxes[product.templateId].orEmpty())
+        }
+    }
+}
+
+/**
+ * Where the member's household stands each month among every household that
+ * shopped, by amount paid and by number of tickets. Only its own ranks and the
+ * number of households leave; the reader must have enabled their purchase history.
+ */
+class RankingService(
+    private val odoo: OdooDatabase,
+    private val store: AppStore,
+    private val clock: Clock,
+    private val limits: Limits,
+) {
+    suspend fun ranking(member: Member): RankingBody {
+        if (member.partner.id !in store.consenting(listOf(member.partner.id))) {
+            throw ApiException(HttpStatusCode.Forbidden, "CONSENT_REQUIRED", "Purchase history is not enabled for this member.")
+        }
+        val now = LocalDateTime.now(clock.withZone(ZoneOffset.UTC))
+        val ranks = odoo.householdRanks(
+            member.partner.householdHeadId,
+            now.minusMonths(limits.purchaseHistoryMonths),
+            limits.timeZone,
+            limits.rankingMinHouseholds,
+        )
+        val lastYear = odoo.householdRankSince(
+            member.partner.householdHeadId,
+            now.minusYears(1),
+            limits.rankingMinHouseholds,
+        )
+        return RankingBody(
+            lastYear = lastYear?.let { PeriodRankBody(it.households, it.amountRank, it.ordersRank) },
+            months = ranks.map {
+                MonthRankBody(
+                    month = MONTH.format(it.month),
+                    households = it.households,
+                    amountRank = it.amountRank,
+                    ordersRank = it.ordersRank,
+                )
+            },
+        )
+    }
+
+    private companion object {
+        val MONTH: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM")
+    }
+}

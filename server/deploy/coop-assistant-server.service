@@ -1,0 +1,21 @@
+# systemd unit: /etc/systemd/system/coop-assistant-server.service
+[Unit]
+Description=coop-assistant shopping API (Odoo 12 copy)
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+User=coop-app
+# ODOO_DB_URL, ODOO_DB_USER, ODOO_DB_PASSWORD, STORE_DB_URL, STORE_DB_USER, STORE_DB_PASSWORD,
+# ODOO_FILESTORE_DIR, IMAGE_CACHE_DIR… (see server/README.md)
+EnvironmentFile=/etc/coop-assistant-server.env
+ExecStart=/usr/bin/java -Xmx256m -jar /opt/coop-assistant-server/coop-assistant-server.jar
+Restart=on-failure
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/cache/coop-assistant-server
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

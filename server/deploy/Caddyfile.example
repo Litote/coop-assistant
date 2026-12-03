@@ -1,0 +1,5 @@
+# The server listens on 127.0.0.1:8080; Caddy terminates TLS for its own name
+# (certificate obtained and renewed automatically) next to Metabase.
+appli.macoop.example {
+    reverse_proxy 127.0.0.1:8080
+}

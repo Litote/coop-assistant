@@ -1,0 +1,19 @@
+# Serves the built web app (see Dockerfile). TLS is the front proxy's business.
+{
+	admin off
+	auto_https off
+}
+
+:8080 {
+	root * /srv
+	encode zstd gzip
+
+	# Flutter's files keep their names from one release to the next (main.dart.js,
+	# assets/…): the browser revalidates each one (a 304 when unchanged), so that
+	# a new release is picked up without clearing its cache.
+	header Cache-Control "no-cache"
+
+	# Unknown paths are the app's own routes.
+	try_files {path} /index.html
+	file_server
+}
