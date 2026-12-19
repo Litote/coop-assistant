@@ -14,7 +14,7 @@ dependencies {
 }
 
 kotlin {
-    jvmToolchain(25)
+    // Compiled for Java 25 by the JDK that runs Gradle (25 or later), as in amap-en-ligne.
     compilerOptions {
         jvmTarget.set(JvmTarget.JVM_25)
         freeCompilerArgs.addAll("-Xjdk-release=25", "-Xconsistent-data-class-copy-visibility")

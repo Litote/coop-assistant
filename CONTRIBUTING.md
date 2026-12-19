@@ -58,9 +58,13 @@ The Odoo module is linted with [ruff](https://docs.astral.sh/ruff/) (`ruff.toml`
 - Server and build versions live in [`gradle/libs.versions.toml`](gradle/libs.versions.toml);
   aliases are kebab-case.
 - Gradle checks every artifact against [`gradle/verification-metadata.xml`](gradle/verification-metadata.xml).
-  After an upgrade, regenerate it with
-  `./gradlew --write-verification-metadata sha256 help` (or `./gradlew updateVerificationMetadata`
-  when the build still resolves), and review the diff.
+  After an upgrade, regenerate it from an empty Gradle cache, so that it records every artifact a
+  fresh machine downloads (a local cache hides some of them), then review the diff:
+
+  ```sh
+  GRADLE_USER_HOME=$(mktemp -d) ./gradlew --no-configuration-cache --write-verification-metadata sha256 \
+    help :server:lint :server:installDist :server:compileTestKotlin
+  ```
 - The app's packages are pinned in `app/pubspec.lock`; CI runs `flutter pub get --enforce-lockfile`.
 - Dependabot opens the updates every Monday, after a 7-day cooldown. Library updates are merged
   automatically once CI passes; build plugins (Kotlin, Ktor plugin, kotlinter, Sonar) stay manual.

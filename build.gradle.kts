@@ -86,7 +86,8 @@ tasks.register("updateVerificationMetadata") {
         val result = ProcessBuilder(
             gradlew,
             "--write-verification-metadata", "sha256",
-            "help",
+            "--no-configuration-cache",
+            "help", ":server:lint", ":server:installDist", ":server:compileTestKotlin",
         )
             .directory(workDir)
             .inheritIO()
