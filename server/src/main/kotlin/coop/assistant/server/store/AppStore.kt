@@ -80,13 +80,7 @@ class AppStore(
 
     /** Records a login waiting for its code, and forgets the challenges older than [forgetBefore]. */
     suspend fun createChallenge(
-        idHash: ByteArray,
-        codeHash: ByteArray,
-        userId: Int,
-        login: String,
-        deviceName: String,
-        now: Instant,
-        expiresAt: Instant,
+        challenge: NewChallenge,
         forgetBefore: Instant,
     ) {
         dataSource.withConnection { db ->
@@ -96,13 +90,13 @@ class AppStore(
                 INSERT INTO login_challenge (id_hash, code_hash, user_id, login, device_name, created_at, expires_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
-                idHash,
-                codeHash,
-                userId,
-                login,
-                deviceName,
-                now.utc(),
-                expiresAt.utc(),
+                challenge.idHash,
+                challenge.codeHash,
+                challenge.userId,
+                challenge.login,
+                challenge.deviceName,
+                challenge.createdAt.utc(),
+                challenge.expiresAt.utc(),
             )
         }
     }
@@ -175,3 +169,14 @@ class AppStore(
 
     private fun Instant.utc(): OffsetDateTime = atOffset(ZoneOffset.UTC)
 }
+
+/** A login waiting for the code sent by email, as [AppStore.createChallenge] records it. */
+class NewChallenge(
+    val idHash: ByteArray,
+    val codeHash: ByteArray,
+    val userId: Int,
+    val login: String,
+    val deviceName: String,
+    val createdAt: Instant,
+    val expiresAt: Instant,
+)

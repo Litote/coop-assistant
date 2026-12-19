@@ -7,6 +7,7 @@ import jakarta.mail.Session
 import jakarta.mail.Transport
 import jakarta.mail.internet.InternetAddress
 import jakarta.mail.internet.MimeMessage
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Properties
@@ -29,6 +30,8 @@ class MailException(
 /** Sends through an SMTP server with authentication (SSL on port 465, STARTTLS otherwise). */
 class SmtpMailer(
     private val config: SmtpConfig,
+    /** Runs the blocking SMTP exchange, off the request threads. */
+    private val io: CoroutineDispatcher = Dispatchers.IO,
 ) : Mailer {
     private val session: Session =
         Session.getInstance(
@@ -53,7 +56,7 @@ class SmtpMailer(
         to: String,
         subject: String,
         text: String,
-    ) = withContext(Dispatchers.IO) {
+    ) = withContext(io) {
         try {
             val message =
                 MimeMessage(session).apply {

@@ -1,5 +1,4 @@
 import base64
-import binascii
 import json
 from datetime import datetime, timedelta
 
@@ -18,6 +17,7 @@ PURCHASE_PAGE_ORDERS = 100
 PRODUCT_PAGE_SIZE = 500
 PAID_STATES = ("paid", "done", "invoiced")
 MAX_DEVICE_NAME = 60
+PRODUCT_MODEL = "product.product"
 # A record written by a transaction still open when a sync runs carries a write
 # date older than the cursor that sync hands out, and would never be served.
 # Final cursors therefore never point closer to "now" than this margin: recent
@@ -72,7 +72,8 @@ def _decode_cursor(cursor):
             datetime.fromisoformat(bootstrap_start) if bootstrap_start else None,
             parts[3] if len(parts) == 4 else "",
         )
-    except (ValueError, binascii.Error, UnicodeDecodeError):
+    # binascii.Error (bad base64) and UnicodeDecodeError are both ValueErrors.
+    except ValueError:
         return None
 
 
@@ -248,7 +249,7 @@ class CoopShoppingApi(http.Controller):
             return _invalid_cursor()
         after, bootstrap_start, _scope = decoded
         company = request.env.company
-        request.env["product.product"].flush_model()
+        request.env[PRODUCT_MODEL].flush_model()
         request.env["product.template"].flush_model()
         # Keyed on the latest of the variant's and the template's write date: the
         # name and the price live on the template. A first sync (all its pages)
@@ -282,7 +283,7 @@ class CoopShoppingApi(http.Controller):
         # Explicit sudo: a portal member cannot read unpublished products. Only
         # the whitelisted fields below leave (never the cost or the suppliers).
         products = (
-            request.env["product.product"]
+            request.env[PRODUCT_MODEL]
             .sudo()
             .with_context(active_test=False, display_default_code=False)
             .browse(list(in_catalogue))
@@ -310,7 +311,7 @@ class CoopShoppingApi(http.Controller):
 
     @_route(f"{API_BASE}/products/<int:product_id>/image", ["GET"])
     def product_image(self, product_id):
-        product = request.env["product.product"].sudo().browse(product_id).exists()
+        product = request.env[PRODUCT_MODEL].sudo().browse(product_id).exists()
         if not (product.available_in_pos and product.sale_ok and product.image_256):
             return json_error(404, "NOT_FOUND", "No image for this product.")
         return request.env["ir.binary"]._get_image_stream_from(product, "image_256").get_response()
@@ -334,8 +335,7 @@ class CoopShoppingApi(http.Controller):
         return {
             product.id
             for product in products
-            if ("product.product", product.id) in pictured
-            or ("product.template", product.product_tmpl_id.id) in pictured
+            if (PRODUCT_MODEL, product.id) in pictured or ("product.template", product.product_tmpl_id.id) in pictured
         }
 
     @staticmethod

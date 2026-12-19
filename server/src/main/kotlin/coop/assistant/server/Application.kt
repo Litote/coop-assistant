@@ -100,9 +100,11 @@ fun Application.coopApi(services: Services) {
 
     val odoo = services.odoo
 
-    suspend fun ApplicationCall.member(): Member {
+    // Plain functions, not extensions: ApplicationCall is a CoroutineScope, and a suspending extension of
+    // a scope mixes two ways of running coroutines.
+    suspend fun memberOf(call: ApplicationCall): Member {
         odoo.ensureAvailable()
-        return services.authenticator.authenticate(request.headers[HttpHeaders.Authorization])
+        return services.authenticator.authenticate(call.request.headers[HttpHeaders.Authorization])
     }
 
     routing {
@@ -122,7 +124,7 @@ fun Application.coopApi(services: Services) {
 
         post("$API_BASE/login") {
             odoo.ensureAvailable()
-            val body = call.jsonBody()
+            val body = jsonBodyOf(call)
             val login = body?.string("login")
             val password = body?.string("password")
             if (login.isNullOrEmpty() || password.isNullOrEmpty()) {
@@ -157,7 +159,7 @@ fun Application.coopApi(services: Services) {
 
         post("$API_BASE/login/verify") {
             odoo.ensureAvailable()
-            val body = call.jsonBody()
+            val body = jsonBodyOf(call)
             val challenge = body?.string("challenge")
             val code = body?.string("code")
             if (challenge.isNullOrEmpty() || code.isNullOrEmpty()) {
@@ -167,38 +169,38 @@ fun Application.coopApi(services: Services) {
         }
 
         post("$API_BASE/logout") {
-            services.authenticator.logout(call.member())
+            services.authenticator.logout(memberOf(call))
             call.respond(EmptyBody())
         }
 
         get("$API_BASE/me") {
-            call.respond(services.members.me(call.member()))
+            call.respond(services.members.me(memberOf(call)))
         }
 
         post("$API_BASE/me/consent") {
-            val member = call.member()
+            val member = memberOf(call)
             val enabled =
-                (call.jsonBody()?.get("purchase_history") as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull
+                (jsonBodyOf(call)?.get("purchase_history") as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull
                     ?: throw ApiException(HttpStatusCode.BadRequest, "INVALID_PAYLOAD", "purchase_history (boolean) is required.")
             call.respond(services.members.setConsent(member, enabled))
         }
 
         get("$API_BASE/purchases") {
-            val member = call.member()
+            val member = memberOf(call)
             call.respond(services.purchases.purchases(member, call.request.queryParameters["cursor"]?.ifEmpty { null }))
         }
 
         get("$API_BASE/purchases/ranking") {
-            call.respond(services.ranking.ranking(call.member()))
+            call.respond(services.ranking.ranking(memberOf(call)))
         }
 
         get("$API_BASE/products") {
-            val member = call.member()
+            val member = memberOf(call)
             call.respond(services.catalogue.products(member, call.request.queryParameters["cursor"]?.ifEmpty { null }))
         }
 
         get("$API_BASE/products/{id}/image") {
-            call.member()
+            memberOf(call)
             val notFound = ApiException(HttpStatusCode.NotFound, "NOT_FOUND", "No image for this product.")
             val productId = call.parameters["id"]?.toIntOrNull() ?: throw notFound
             val image = services.images.image(productId) ?: throw notFound
@@ -210,9 +212,9 @@ fun Application.coopApi(services: Services) {
 }
 
 /** The request body as a JSON object, or `null` when it is not one. */
-private suspend fun ApplicationCall.jsonBody(): JsonObject? =
+private suspend fun jsonBodyOf(call: ApplicationCall): JsonObject? =
     try {
-        Json.parseToJsonElement(receiveText().ifBlank { "{}" }) as? JsonObject
+        Json.parseToJsonElement(call.receiveText().ifBlank { "{}" }) as? JsonObject
     } catch (_: kotlinx.serialization.SerializationException) {
         null
     }

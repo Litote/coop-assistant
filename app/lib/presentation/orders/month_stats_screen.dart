@@ -27,7 +27,6 @@ class MonthStatsScreen extends StatelessWidget {
       return const SizedBox.shrink();
     }
     final stats = state.stats;
-    final cubit = context.read<MonthStatsCubit>();
     final inCategory = state.category != null;
     final shares = !inCategory && state.breakdown == StatsBreakdown.categories ? stats.byCategory : stats.byProduct;
     return Align(
@@ -58,48 +57,52 @@ class MonthStatsScreen extends StatelessWidget {
                 ),
               )
             else ...[
-              if (inCategory)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
-                  child: Text('Produits', style: Theme.of(context).textTheme.titleMedium),
-                )
-              else
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
-                  child: SegmentedButton<StatsBreakdown>(
-                    segments: const [
-                      ButtonSegment(
-                        value: StatsBreakdown.categories,
-                        icon: Icon(Icons.category_outlined),
-                        label: Text('Catégories'),
-                      ),
-                      ButtonSegment(
-                        value: StatsBreakdown.products,
-                        icon: Icon(Icons.shopping_basket_outlined),
-                        label: Text('Produits'),
-                      ),
-                    ],
-                    selected: {state.breakdown},
-                    onSelectionChanged: (selection) => cubit.showBreakdown(selection.single),
-                  ),
-                ),
-              for (final share in shares)
-                _ShareTile(
-                  share,
-                  hasImage: share.productId != null && state.productsWithImage.contains(share.productId),
-                  onTap: switch (share.productId) {
-                    final productId? => () => context.push('/products/$productId'),
-                    null => () => context.push(
-                      '/stats/${monthKey(state.month)}/categories/${Uri.encodeComponent(share.label)}',
-                    ),
-                  },
-                ),
+              _breakdownHeader(context, state),
+              for (final share in shares) _shareTile(context, state, share),
             ],
           ],
         ),
       ),
     );
   }
+
+  Widget _breakdownHeader(BuildContext context, MonthStatsState state) {
+    if (state.category != null) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
+        child: Text('Produits', style: Theme.of(context).textTheme.titleMedium),
+      );
+    }
+    final cubit = context.read<MonthStatsCubit>();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
+      child: SegmentedButton<StatsBreakdown>(
+        segments: const [
+          ButtonSegment(
+            value: StatsBreakdown.categories,
+            icon: Icon(Icons.category_outlined),
+            label: Text('Catégories'),
+          ),
+          ButtonSegment(
+            value: StatsBreakdown.products,
+            icon: Icon(Icons.shopping_basket_outlined),
+            label: Text('Produits'),
+          ),
+        ],
+        selected: {state.breakdown},
+        onSelectionChanged: (selection) => cubit.showBreakdown(selection.single),
+      ),
+    );
+  }
+
+  Widget _shareTile(BuildContext context, MonthStatsState state, SpendingShare share) => _ShareTile(
+    share,
+    hasImage: share.productId != null && state.productsWithImage.contains(share.productId),
+    onTap: switch (share.productId) {
+      final productId? => () => context.push('/products/$productId'),
+      null => () => context.push('/stats/${monthKey(state.month)}/categories/${Uri.encodeComponent(share.label)}'),
+    },
+  );
 }
 
 class _MonthPicker extends StatelessWidget {

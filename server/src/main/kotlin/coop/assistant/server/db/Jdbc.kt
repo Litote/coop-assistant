@@ -1,5 +1,6 @@
 package coop.assistant.server.db
 
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.math.BigDecimal
@@ -10,8 +11,11 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import javax.sql.DataSource
 
-/** Runs [block] on a pooled connection, off the request threads. */
-suspend fun <T> DataSource.withConnection(block: (Connection) -> T): T = withContext(Dispatchers.IO) { connection.use(block) }
+/** Runs [block] on a pooled connection, off the request threads ([dispatcher]). */
+suspend fun <T> DataSource.withConnection(
+    dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    block: (Connection) -> T,
+): T = withContext(dispatcher) { connection.use(block) }
 
 /** Runs [sql] with positional [params] and maps every row. */
 fun <T> Connection.query(

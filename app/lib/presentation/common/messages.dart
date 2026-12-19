@@ -90,8 +90,11 @@ String changeLabel(double change, DateTime previousMonth) =>
 
 /// "3 achetés en novembre 2026", "0,75 kg acheté en mai 2025", "rien acheté en juin 2025".
 String boughtInMonthLabel(double quantity, String uom, DateTime month) {
-  final what = quantity <= 0 ? 'rien acheté' : '${quantityLabel(quantity, uom)} ${quantity > 1 ? 'achetés' : 'acheté'}';
-  return '$what en ${_monthFormat.format(month)}';
+  if (quantity <= 0) {
+    return 'rien acheté en ${_monthFormat.format(month)}';
+  }
+  final bought = quantity > 1 ? 'achetés' : 'acheté';
+  return '${quantityLabel(quantity, uom)} $bought en ${_monthFormat.format(month)}';
 }
 
 /// "N" for November: the axis label of a month's bar.

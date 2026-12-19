@@ -8,7 +8,9 @@ import coop.assistant.server.mail.Mailer
 import coop.assistant.server.odoo.OdooDatabase
 import coop.assistant.server.odoo.Partner
 import coop.assistant.server.store.AppStore
+import coop.assistant.server.store.NewChallenge
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.slf4j.LoggerFactory
@@ -55,6 +57,8 @@ class Authenticator(
     private val clock: Clock,
     private val limits: Limits,
     private val mailer: Mailer? = null,
+    /** Runs the password hashing, off the request threads. */
+    private val hashing: CoroutineDispatcher = Dispatchers.Default,
 ) {
     private val log = LoggerFactory.getLogger(Authenticator::class.java)
     private val random = SecureRandom()
@@ -70,7 +74,7 @@ class Authenticator(
         }
         val user = odoo.userByLogin(login)?.takeIf { it.active }
         val passwordMatches =
-            withContext(Dispatchers.Default) {
+            withContext(hashing) {
                 if (user == null) {
                     Passlib.verifyDecoy(password)
                     false
@@ -149,13 +153,15 @@ class Authenticator(
         val code = (random.nextInt(CODE_RANGE)).toString().padStart(CODE_LENGTH, '0')
         val idHash = Tokens.hash(challenge)
         store.createChallenge(
-            idHash = idHash,
-            codeHash = codeHash(challenge, code),
-            userId = userId,
-            login = login,
-            deviceName = deviceName,
-            now = now,
-            expiresAt = now + limits.loginCodeValidity,
+            NewChallenge(
+                idHash = idHash,
+                codeHash = codeHash(challenge, code),
+                userId = userId,
+                login = login,
+                deviceName = deviceName,
+                createdAt = now,
+                expiresAt = now + limits.loginCodeValidity,
+            ),
             forgetBefore = now - maxOf(limits.loginCodeWindow, limits.loginCodeValidity),
         )
         val coopName = odoo.company().name

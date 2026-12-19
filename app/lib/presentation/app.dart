@@ -47,8 +47,16 @@ class CoopAssistantApp extends StatefulWidget {
   State<CoopAssistantApp> createState() => _CoopAssistantAppState();
 }
 
+/// The screens reachable without a session.
+abstract final class _Routes {
+  static const loading = '/loading';
+  static const server = '/server';
+  static const login = '/login';
+  static const loginCode = '/login/code';
+}
+
 class _CoopAssistantAppState extends State<CoopAssistantApp> {
-  static const _signedOutLocations = {'/loading', '/server', '/login', '/login/code'};
+  static const _signedOutLocations = {_Routes.loading, _Routes.server, _Routes.login, _Routes.loginCode};
 
   late final _sessionChanges = _StreamListenable(widget.session.stream);
   late final _router = GoRouter(
@@ -56,27 +64,27 @@ class _CoopAssistantAppState extends State<CoopAssistantApp> {
     refreshListenable: _sessionChanges,
     // The session alone decides which screens are reachable.
     redirect: (context, state) => switch (widget.session.state) {
-      SessionLoading() => '/loading',
-      SessionNoServer() => '/server',
-      SessionLoggedOut() => '/login',
-      SessionAwaitingCode() => '/login/code',
+      SessionLoading() => _Routes.loading,
+      SessionNoServer() => _Routes.server,
+      SessionLoggedOut() => _Routes.login,
+      SessionAwaitingCode() => _Routes.loginCode,
       SessionLoggedIn() => _signedOutLocations.contains(state.matchedLocation) ? '/' : null,
     },
     routes: [
       GoRoute(
-        path: '/loading',
+        path: _Routes.loading,
         builder: (context, state) => const Scaffold(body: Center(child: CircularProgressIndicator())),
       ),
-      GoRoute(path: '/server', builder: (context, state) => const ServerScreen()),
+      GoRoute(path: _Routes.server, builder: (context, state) => const ServerScreen()),
       GoRoute(
-        path: '/login',
+        path: _Routes.login,
         builder: (context, state) => switch (widget.session.state) {
           SessionLoggedOut(:final server) => LoginScreen(server: server),
           _ => const SizedBox.shrink(),
         },
       ),
       GoRoute(
-        path: '/login/code',
+        path: _Routes.loginCode,
         builder: (context, state) => switch (widget.session.state) {
           SessionAwaitingCode(:final server, :final email) => CodeScreen(server: server, email: email),
           _ => const SizedBox.shrink(),

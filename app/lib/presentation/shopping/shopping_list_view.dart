@@ -68,60 +68,58 @@ class _ShoppingListTabState extends State<ShoppingListTab> {
                           ),
                         ),
                       )
-                    : ListView(
-                        children: [
-                          for (final entry in list.toBuy) _EntryTile(entry, key: ValueKey(entry.item.id)),
-                          if (list.inBasket.isNotEmpty)
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(16, 16, 8, 0),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      'Dans le panier (${list.inBasket.length})',
-                                      style: theme.textTheme.titleSmall,
-                                    ),
-                                  ),
-                                  TextButton(onPressed: cubit.emptyBasket, child: const Text('Vider le panier')),
-                                ],
-                              ),
-                            ),
-                          for (final entry in list.inBasket) _EntryTile(entry, key: ValueKey(entry.item.id)),
-                        ],
-                      ),
+                    : _entries(theme, cubit, list),
               ),
-              if (!list.isEmpty)
-                Material(
-                  color: theme.colorScheme.surfaceContainer,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('Total estimé', style: theme.textTheme.titleSmall),
-                              if (list.unpricedCount > 0)
-                                Text(
-                                  list.unpricedCount == 1
-                                      ? 'hors 1 article sans prix'
-                                      : 'hors ${list.unpricedCount} articles sans prix',
-                                  style: theme.textTheme.bodySmall,
-                                ),
-                            ],
-                          ),
-                        ),
-                        Text(priceLabel(list.estimatedTotal), style: theme.textTheme.titleLarge),
-                      ],
-                    ),
-                  ),
-                ),
+              if (!list.isEmpty) _totalBar(theme, list),
             ],
           ),
         ),
       );
     },
+  );
+
+  Widget _entries(ThemeData theme, ShoppingListCubit cubit, ShoppingListView list) => ListView(
+    children: [
+      for (final entry in list.toBuy) _EntryTile(entry, key: ValueKey(entry.item.id)),
+      if (list.inBasket.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 8, 0),
+          child: Row(
+            children: [
+              Expanded(child: Text('Dans le panier (${list.inBasket.length})', style: theme.textTheme.titleSmall)),
+              TextButton(onPressed: cubit.emptyBasket, child: const Text('Vider le panier')),
+            ],
+          ),
+        ),
+      for (final entry in list.inBasket) _EntryTile(entry, key: ValueKey(entry.item.id)),
+    ],
+  );
+
+  Widget _totalBar(ThemeData theme, ShoppingListView list) => Material(
+    color: theme.colorScheme.surfaceContainer,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Total estimé', style: theme.textTheme.titleSmall),
+                if (list.unpricedCount > 0)
+                  Text(
+                    list.unpricedCount == 1
+                        ? 'hors 1 article sans prix'
+                        : 'hors ${list.unpricedCount} articles sans prix',
+                    style: theme.textTheme.bodySmall,
+                  ),
+              ],
+            ),
+          ),
+          Text(priceLabel(list.estimatedTotal), style: theme.textTheme.titleLarge),
+        ],
+      ),
+    ),
   );
 }
 

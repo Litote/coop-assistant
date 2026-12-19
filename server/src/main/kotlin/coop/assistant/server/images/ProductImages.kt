@@ -2,6 +2,7 @@ package coop.assistant.server.images
 
 import coop.assistant.server.odoo.Attachment
 import coop.assistant.server.odoo.OdooDatabase
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.slf4j.LoggerFactory
@@ -30,6 +31,10 @@ class ProductImages(
     private val odoo: OdooDatabase,
     private val filestoreDir: Path?,
     private val cacheDir: Path?,
+    /** Reads and writes the files. */
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+    /** Resizes the pictures. */
+    private val compute: CoroutineDispatcher = Dispatchers.Default,
 ) {
     private val log = LoggerFactory.getLogger(ProductImages::class.java)
 
@@ -38,11 +43,11 @@ class ProductImages(
         val format = if (attachment.mimetype == "image/jpeg") "jpeg" else "png"
         val contentType = "image/$format"
         val cached = cacheFile(attachment, format)
-        if (cached != null && withContext(Dispatchers.IO) { Files.isRegularFile(cached) }) {
-            return ProductImage(withContext(Dispatchers.IO) { Files.readAllBytes(cached) }, contentType, attachment.checksum)
+        if (cached != null && withContext(io) { Files.isRegularFile(cached) }) {
+            return ProductImage(withContext(io) { Files.readAllBytes(cached) }, contentType, attachment.checksum)
         }
         val original = original(attachment) ?: return null
-        val resized = withContext(Dispatchers.Default) { resize(original, format) } ?: return null
+        val resized = withContext(compute) { resize(original, format) } ?: return null
         if (cached != null) store(cached, resized)
         return ProductImage(resized, contentType, attachment.checksum)
     }
@@ -52,7 +57,7 @@ class ProductImages(
             val dir = filestoreDir ?: return null
             val file = dir.resolve(name).normalize()
             if (!file.startsWith(dir.normalize())) return null
-            return withContext(Dispatchers.IO) {
+            return withContext(io) {
                 if (Files.isRegularFile(file)) Files.readAllBytes(file) else null.also { log.warn("Missing filestore file {}", name) }
             }
         }
@@ -70,7 +75,7 @@ class ProductImages(
     private suspend fun store(
         file: Path,
         bytes: ByteArray,
-    ) = withContext(Dispatchers.IO) {
+    ) = withContext(io) {
         try {
             Files.createDirectories(file.parent)
             val temporary = Files.createTempFile(file.parent, "image", ".tmp")

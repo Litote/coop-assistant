@@ -37,31 +37,8 @@ class ProductScreen extends StatelessWidget {
     final theme = Theme.of(context);
     final product = state.product;
     final muted = theme.textTheme.bodyMedium!.copyWith(color: theme.colorScheme.onSurfaceVariant);
-    final lastPurchase = state.lastPurchase;
     return [
-      Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          ProductImage(productId: productId, hasImage: product?.hasImage ?? false, size: 96),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(state.name!, style: theme.textTheme.titleLarge),
-                const SizedBox(height: 4),
-                if (product != null) ...[
-                  Text(unitPriceLabel(product.priceIncl, product.uom), style: theme.textTheme.headlineSmall),
-                  Text(product.category, style: muted),
-                  if (product.barcode case final barcode?) Text('Code-barres $barcode', style: muted),
-                ] else
-                  Text("Ce produit n'est plus au catalogue.", style: muted),
-                if (lastPurchase != null) Text('Dernier achat le ${fullDayLabel(lastPurchase)}', style: muted),
-              ],
-            ),
-          ),
-        ],
-      ),
+      _header(state, theme, muted),
       if (product != null) ...[
         const SizedBox(height: 16),
         Align(
@@ -109,6 +86,34 @@ class ProductScreen extends StatelessWidget {
         ),
       ],
     ];
+  }
+
+  Widget _header(ProductState state, ThemeData theme, TextStyle muted) {
+    final product = state.product;
+    final lastPurchase = state.lastPurchase;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ProductImage(productId: productId, hasImage: product?.hasImage ?? false, size: 96),
+        const SizedBox(width: 16),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(state.name!, style: theme.textTheme.titleLarge),
+              const SizedBox(height: 4),
+              if (product != null) ...[
+                Text(unitPriceLabel(product.priceIncl, product.uom), style: theme.textTheme.headlineSmall),
+                Text(product.category, style: muted),
+                if (product.barcode case final barcode?) Text('Code-barres $barcode', style: muted),
+              ] else
+                Text("Ce produit n'est plus au catalogue.", style: muted),
+              if (lastPurchase != null) Text('Dernier achat le ${fullDayLabel(lastPurchase)}', style: muted),
+            ],
+          ),
+        ),
+      ],
+    );
   }
 }
 

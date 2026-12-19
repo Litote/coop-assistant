@@ -21,19 +21,23 @@ data class SmtpConfig(
     override fun toString() = "SmtpConfig(host=$host, port=$port, user=$user, from=$from)"
 }
 
+/** The loopback addresses: where the server listens, and the proxies it trusts, by default. */
+private const val LOOPBACK_V4 = "127.0.0.1"
+private val LOOPBACK = setOf(LOOPBACK_V4, "0:0:0:0:0:0:0:1")
+
 data class ServerConfig(
     /** The nightly copy of the Odoo 12 database, read only. */
     val odoo: DatabaseConfig,
     /** The server's own database: device tokens and consents. */
     val store: DatabaseConfig,
-    val host: String = "127.0.0.1",
+    val host: String = LOOPBACK_V4,
     val port: Int = 8080,
     /** Odoo's filestore for this database: the folder holding the `ab/abcdef…` files. */
     val filestoreDir: Path? = null,
     /** Where resized product pictures are kept. */
     val imageCacheDir: Path? = null,
     /** Peers allowed to state the client address in `X-Forwarded-For` (the reverse proxy). */
-    val trustedProxies: Set<String> = setOf("127.0.0.1", "0:0:0:0:0:0:0:1"),
+    val trustedProxies: Set<String> = LOOPBACK,
     /** Sends a code by email at each login; `null` issues the token on the password alone. */
     val smtp: SmtpConfig? = null,
     val limits: Limits = Limits(),
@@ -47,7 +51,7 @@ data class ServerConfig(
             return ServerConfig(
                 odoo = DatabaseConfig(required("ODOO_DB_URL"), required("ODOO_DB_USER"), required("ODOO_DB_PASSWORD")),
                 store = DatabaseConfig(required("STORE_DB_URL"), required("STORE_DB_USER"), required("STORE_DB_PASSWORD")),
-                host = env["SERVER_HOST"] ?: "127.0.0.1",
+                host = env["SERVER_HOST"] ?: LOOPBACK_V4,
                 port = env["SERVER_PORT"]?.toInt() ?: 8080,
                 filestoreDir = env["ODOO_FILESTORE_DIR"]?.takeIf { it.isNotBlank() }?.let(Path::of),
                 imageCacheDir = env["IMAGE_CACHE_DIR"]?.takeIf { it.isNotBlank() }?.let(Path::of),
@@ -57,7 +61,7 @@ data class ServerConfig(
                         ?.map(String::trim)
                         ?.filter(String::isNotEmpty)
                         ?.toSet()
-                        ?: setOf("127.0.0.1", "0:0:0:0:0:0:0:1"),
+                        ?: LOOPBACK,
                 smtp =
                     env["SMTP_HOST"]?.takeIf { it.isNotBlank() }?.let { host ->
                         val user = required("SMTP_USER")

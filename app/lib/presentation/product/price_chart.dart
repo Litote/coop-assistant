@@ -46,16 +46,10 @@ class _PriceChartState extends State<PriceChart> {
     final geometry = _Geometry(widget.changes, widget.quantities, widget.until, since: widget.since);
     final scheme = theme.colorScheme;
     return Semantics(
-      label:
-          'Évolution du prix : de ${unitPriceLabel(widget.changes.first.price, widget.uom)} '
-          'le ${fullDayLabel(widget.changes.first.since)} à ${unitPriceLabel(widget.changes.last.price, widget.uom)} '
-          "aujourd'hui."
-          '${widget.quantities.isEmpty ? '' : ' Acheté ${widget.quantities.length} mois sur la période.'}',
+      label: _semanticLabel(),
       child: LayoutBuilder(
         builder: (context, constraints) {
           final size = Size(constraints.maxWidth, geometry.height);
-          final pointed = _pointer == null ? null : geometry.changeAt(_pointer!, size);
-          final pointedMonth = _pointer == null ? null : geometry.monthAt(_pointer!, size);
           return MouseRegion(
             onHover: (event) => setState(() => _pointer = event.localPosition.dx),
             onExit: (_) => setState(() => _pointer = null),
@@ -86,20 +80,10 @@ class _PriceChartState extends State<PriceChart> {
                       left: _Geometry.left,
                       top: 0,
                       child: Text(
-                        _pointer == null
-                            ? 'Touchez la courbe pour lire un prix'
-                            : [
-                                if (pointed == null)
-                                  'Pas de prix connu'
-                                else
-                                  '${unitPriceLabel(pointed.price, widget.uom)} depuis le ${fullDayLabel(pointed.since)}',
-                                if (widget.quantities.isNotEmpty)
-                                  boughtInMonthLabel(
-                                    pointedMonth?.quantity ?? 0,
-                                    widget.uom,
-                                    geometry.monthOf(_pointer!, size),
-                                  ),
-                              ].join(' · '),
+                        switch (_pointer) {
+                          null => 'Touchez la courbe pour lire un prix',
+                          final pointer => _readout(geometry, pointer, size),
+                        },
                         style: _pointer == null
                             ? theme.textTheme.labelSmall!.copyWith(color: theme.colorScheme.onSurfaceVariant)
                             : theme.textTheme.labelLarge,
@@ -113,6 +97,27 @@ class _PriceChartState extends State<PriceChart> {
         },
       ),
     );
+  }
+
+  String _semanticLabel() {
+    final first = widget.changes.first;
+    final bought = widget.quantities.isEmpty ? '' : ' Acheté ${widget.quantities.length} mois sur la période.';
+    return 'Évolution du prix : de ${unitPriceLabel(first.price, widget.uom)} '
+        'le ${fullDayLabel(first.since)} à ${unitPriceLabel(widget.changes.last.price, widget.uom)} '
+        "aujourd'hui.$bought";
+  }
+
+  /// The price and the quantity bought at [pointer].
+  String _readout(_Geometry geometry, double pointer, Size size) {
+    final pointed = geometry.changeAt(pointer, size);
+    return [
+      if (pointed == null)
+        'Pas de prix connu'
+      else
+        '${unitPriceLabel(pointed.price, widget.uom)} depuis le ${fullDayLabel(pointed.since)}',
+      if (widget.quantities.isNotEmpty)
+        boughtInMonthLabel(geometry.monthAt(pointer, size)?.quantity ?? 0, widget.uom, geometry.monthOf(pointer, size)),
+    ].join(' · ');
   }
 }
 
