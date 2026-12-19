@@ -13,7 +13,7 @@
 
 [versions]
 angus-mail = "2.0.5"
-flyway = "13.13.0"
+flyway = "13.14.0"
 hikari = "7.1.0"
 kotlin = "2.5.0"
 kotlinx-serialization = "1.13.0"
