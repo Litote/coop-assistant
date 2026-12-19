@@ -66,7 +66,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Set up JDK 25 and Gradle
-        uses: Litote/ci/.github/actions/setup-gradle@93600443ca489438cb0659e97f07d7e05fc5cea0 # v0.18.0
+        uses: Litote/ci/.github/actions/setup-gradle@fc92e5dd8d7e62c6eb0b2010884b69f61c555a3e # v0.19.0
         with:
           cache-read-only: true
 
@@ -76,7 +76,7 @@ jobs:
       # jlink and adduser run in the target platform: arm64 is emulated
       - name: Build & push server image
         id: server
-        uses: Litote/ci/.github/actions/docker-publish@93600443ca489438cb0659e97f07d7e05fc5cea0 # v0.18.0
+        uses: Litote/ci/.github/actions/docker-publish@fc92e5dd8d7e62c6eb0b2010884b69f61c555a3e # v0.19.0
         with:
           image: ${{ env.SERVER_IMAGE }}
           context: server
@@ -87,7 +87,7 @@ jobs:
       # The Flutter build runs on the build platform; the Caddy stage runs adduser in the target one
       - name: Build & push web image
         id: web
-        uses: Litote/ci/.github/actions/docker-publish@93600443ca489438cb0659e97f07d7e05fc5cea0 # v0.18.0
+        uses: Litote/ci/.github/actions/docker-publish@fc92e5dd8d7e62c6eb0b2010884b69f61c555a3e # v0.19.0
         with:
           image: ${{ env.WEB_IMAGE }}
           context: app
