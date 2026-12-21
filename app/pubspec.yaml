@@ -2,7 +2,7 @@ name: coop_assistant
 description: 'Shopping assistant for cooperative supermarkets running Odoo.'
 publish_to: 'none'
 
-version: 0.1.0+1 # x-release-please-version
+version: 0.1.1 # x-release-please-version
 
 environment:
   sdk: '>=3.8.0 <4.0.0'
