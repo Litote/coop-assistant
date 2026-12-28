@@ -1,10 +1,8 @@
 import 'dart:math' as math;
 
+import 'package:coop_assistant/domain/model/product.dart';
 import 'package:coop_assistant/domain/model/purchase_line.dart';
 import 'package:coop_assistant/domain/orders/orders.dart';
-
-/// Where purchases of a product no longer in the catalogue are counted.
-const otherCategory = 'Autres';
 
 /// What one product, or one category, weighed in a month's spending.
 class SpendingShare {

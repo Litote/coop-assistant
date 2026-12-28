@@ -668,6 +668,58 @@ void main() {
       expect(find.descendant(of: find.byType(NavigationBar), matching: find.text('3')), findsOneWidget);
     });
 
+    testWidgets('groups what is to buy by category, unless none is known', (tester) async {
+      await tester.runAsync(() => shoppingList.addFreeLine('Pain'));
+      await pumpApp(tester);
+      await tap(tester, 'Liste');
+      expect(find.text('Pain'), findsOneWidget);
+      expect(find.text('Autres'), findsNothing);
+
+      // One write at a time: the running app must read the first before the next.
+      await tester.runAsync(() => shoppingList.addProduct(productId: 7, label: 'Carottes', quantity: 1));
+      await settle(tester);
+      await tester.runAsync(() => shoppingList.addProduct(productId: 5, label: 'Café moulu 250g', quantity: 1));
+      await settle(tester);
+
+      final tops = [
+        for (final text in ['Épicerie', 'Café moulu 250g', 'Fruits et légumes', 'Carottes', 'Autres', 'Pain'])
+          tester.getTopLeft(find.text(text).hitTestable()).dy,
+      ];
+      expect(tops, [...tops]..sort());
+    });
+
+    testWidgets('adds everything due at once, without duplicates and with an undo', (tester) async {
+      await pumpApp(tester);
+      await openRebuyTab(tester);
+
+      // Pressing twice adds nothing more and keeps the way back.
+      await tap(tester, 'Ajouter le produit à racheter');
+      await tap(tester, 'Ajouter le produit à racheter');
+      expect(await stored(tester), [('Café moulu 250g', 1.0, false)]);
+      expect(find.text('1 produit ajouté à la liste'), findsOneWidget);
+      await tap(tester, 'Annuler');
+      expect(await stored(tester), isEmpty);
+
+      // The way back does not stay for ever.
+      await tap(tester, 'Ajouter le produit à racheter');
+      await tester.pump(const Duration(seconds: 6));
+      await settle(tester);
+      expect(find.text('Annuler'), findsNothing);
+
+      await tap(tester, 'Ajouter le produit à racheter');
+      expect(await stored(tester), [('Café moulu 250g', 1.0, false)]);
+      expect(find.text('Ce produit est déjà dans votre liste'), findsOneWidget);
+    });
+
+    testWidgets('does not offer to add everything due when it is no longer sold', (tester) async {
+      serveCatalogue(api, [catalogue.last]);
+      await pumpApp(tester);
+      await openRebuyTab(tester);
+
+      expect(find.text('Café moulu 250g'), findsOneWidget);
+      expect(find.text('Ajouter le produit à racheter'), findsNothing);
+    });
+
     testWidgets('quantities change by steps; the bin removes the line at once, with an undo', (tester) async {
       await tester.runAsync(() => shoppingList.addProduct(productId: 5, label: 'Café moulu 250g', quantity: 1));
       await pumpApp(tester);

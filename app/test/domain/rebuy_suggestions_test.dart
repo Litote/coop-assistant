@@ -119,4 +119,28 @@ void main() {
     final lines = [_line(29, name: 'Old name'), _line(22, name: 'Old name'), _line(15), _line(8, name: 'New name')];
     expect(_suggest(lines).single.productName, 'New name');
   });
+
+  test('what is due goes on the list at its usual quantity, not what is only due soon', () {
+    final suggestions = _suggest([
+      for (final (daysAgo, qty) in [(33, 1.0), (26, 2.0), (19, 1.0), (12, 2.0)]) _line(daysAgo, qty: qty),
+      for (final daysAgo in [27, 20, 13, 6]) _line(daysAgo, productId: 2, name: 'Tea'),
+    ]);
+    expect(suggestions.map((suggestion) => suggestion.productId), unorderedEquals([1, 2]));
+
+    final item = dueItems(suggestions).single;
+    // Usually 1.5: rounded up to whole pieces.
+    expect((item.productId, item.name, item.uom, item.quantity), (1, 'Coffee', 'Units', 2.0));
+  });
+
+  test('a product that left the catalogue is not put on the list', () {
+    final suggestions = _suggest([
+      for (final daysAgo in [29, 22, 15, 8]) ...[_line(daysAgo), _line(daysAgo, productId: 2, name: 'Tea')],
+    ]);
+    List<int> due(Set<int> catalogueIds) => [
+      for (final item in dueItems(suggestions, catalogueIds: catalogueIds)) item.productId,
+    ];
+
+    expect(due({2, 3}), [2]);
+    expect(due(const {}), unorderedEquals([1, 2]), reason: 'catalogue not known yet');
+  });
 }

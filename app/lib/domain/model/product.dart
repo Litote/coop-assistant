@@ -1,3 +1,6 @@
+/// Where what has no known category goes, such as a product no longer in the catalogue.
+const otherCategory = 'Autres';
+
 /// A product of the cooperative's shop catalogue.
 class Product {
   const Product({

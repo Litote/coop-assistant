@@ -1,3 +1,4 @@
+import 'package:coop_assistant/domain/model/product.dart';
 import 'package:coop_assistant/domain/shopping/shopping_list.dart';
 import 'package:coop_assistant/presentation/common/messages.dart';
 import 'package:coop_assistant/presentation/shopping/shopping_list_cubit.dart';
@@ -80,7 +81,21 @@ class _ShoppingListTabState extends State<ShoppingListTab> {
 
   Widget _entries(ThemeData theme, ShoppingListCubit cubit, ShoppingListView list) => ListView(
     children: [
-      for (final entry in list.toBuy) _EntryTile(entry, key: ValueKey(entry.item.id)),
+      for (final group in list.toBuyByCategory) ...[
+        // A list without any known category needs no title.
+        if (group.category != otherCategory || group.entries.length < list.toBuy.length)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+            child: Semantics(
+              header: true,
+              child: Text(
+                group.category,
+                style: theme.textTheme.titleSmall?.copyWith(color: theme.colorScheme.primary),
+              ),
+            ),
+          ),
+        for (final entry in group.entries) _EntryTile(entry, key: ValueKey(entry.item.id)),
+      ],
       if (list.inBasket.isNotEmpty)
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 16, 8, 0),

@@ -24,6 +24,29 @@ void main() {
     expect(shoppingListView(const [], _catalogue).isEmpty, isTrue);
   });
 
+  test('lines to buy are grouped by category, the others last', () {
+    const catalogue = [
+      ..._catalogue,
+      Product(id: 8, name: 'Riz', category: 'Épicerie', uom: 'Units', priceIncl: 3),
+      Product(id: 10, name: 'Vrac', category: '', uom: 'Units', priceIncl: 1),
+      Product(id: 9, name: 'Savon', category: 'Hygiène', uom: 'Units', priceIncl: 2),
+    ];
+    final view = shoppingListView([
+      _item(1, 'Pain'),
+      _item(2, 'Carottes', productId: 7),
+      _item(3, 'Riz', productId: 8),
+      _item(4, 'Ancien produit', productId: 99),
+      _item(5, 'Café', productId: 5),
+      _item(6, 'Savon', productId: 9, checked: true),
+      _item(7, 'Vrac', productId: 10),
+    ], catalogue);
+
+    expect(
+      [for (final group in view.toBuyByCategory) (group.category, group.entries.map((e) => e.item.id).join(','))],
+      [('Épicerie', '3,5'), ('Fruits et légumes', '2'), (otherCategory, '1,4,7')],
+    );
+  });
+
   test('a product line follows the catalogue name, unit and price', () {
     final entry = shoppingListView([_item(1, 'Old name', productId: 5, quantity: 2)], _catalogue).toBuy.single;
 
