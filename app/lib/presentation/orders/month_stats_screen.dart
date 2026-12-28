@@ -52,7 +52,7 @@ class MonthStatsScreen extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.all(24),
                 child: Text(
-                  inCategory ? 'Aucun achat dans cette catégorie ce mois-ci.' : 'Aucune commande ce mois-ci.',
+                  inCategory ? 'Aucun achat dans cette catégorie ce mois-ci.' : 'Aucune visite ce mois-ci.',
                   textAlign: TextAlign.center,
                 ),
               )
@@ -211,7 +211,7 @@ class MonthSummaryCard extends StatelessWidget {
               Row(
                 children: [
                   Expanded(
-                    child: _Figure(label: 'Commandes', value: '${stats.orderCount}'),
+                    child: _Figure(label: 'Visites', value: '${stats.orderCount}'),
                   ),
                   Expanded(
                     child: _Figure(label: 'Articles', value: '${stats.itemCount}'),

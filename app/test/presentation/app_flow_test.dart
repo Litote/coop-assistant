@@ -109,7 +109,7 @@ void main() {
     await settle(tester);
   }
 
-  /// The app opens on "Commandes"; the suggestions are one tab away.
+  /// The app opens on "Visites"; the suggestions are one tab away.
   Future<void> openRebuyTab(WidgetTester tester) async {
     await tester.tap(find.byIcon(Icons.replay));
     await settle(tester);
@@ -410,7 +410,7 @@ void main() {
       await pumpApp(tester);
       await openTab(tester);
 
-      expect(find.text('Commandes'), findsWidgets);
+      expect(find.text('Visites'), findsWidgets);
       // Each month opens on its figures.
       expect(find.text('Panier moyen'), findsNWidgets(lastWeek.month == earlier.month ? 1 : 2));
       expect(find.text('Articles'), findsNWidgets(lastWeek.month == earlier.month ? 1 : 2));
