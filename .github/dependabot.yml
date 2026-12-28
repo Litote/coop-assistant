@@ -54,6 +54,21 @@ updates:
       - dependencies
       - app
 
+  # ── Firebase CLI (android-distribution workflow) ────────────────────────────
+  - package-ecosystem: npm
+    directory: /.github/firebase-tools
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    # Only firebase-tools itself: its transitive dependencies follow its releases
+    allow:
+      - dependency-type: direct
+    labels:
+      - dependencies
+      - github-actions
+
   # ── Docker base images (pinned by digest: a new digest of the same tag is a PR too) ──
   - package-ecosystem: docker
     directories:

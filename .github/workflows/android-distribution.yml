@@ -1,0 +1,101 @@
+name: Android distribution
+
+# Builds the signed APK and hands it to the testers through Firebase App Distribution:
+# on a release tag vX.Y.Z (pushed by release-please), or by hand. Setup: CONTRIBUTING.md.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+concurrency:
+  group: android-distribution-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  firebase:
+    name: Build & upload to Firebase App Distribution
+    # A repository variable: those of the environment are not known yet when this is evaluated
+    if: github.event_name == 'workflow_dispatch' || vars.ANDROID_DISTRIBUTION_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # Holds the secrets; restricted to main and the v* tags by a deployment policy
+    environment: android-distribution
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The Android project targets Java 17 (see app/android/app/build.gradle.kts)
+      - name: Set up JDK 17 and Gradle
+        uses: Litote/ci/.github/actions/setup-gradle@fc92e5dd8d7e62c6eb0b2010884b69f61c555a3e # v0.19.0
+        with:
+          java-version: '17'
+          cache-read-only: true
+
+      - name: Set up Flutter
+        uses: Litote/ci/.github/actions/setup-flutter@fc92e5dd8d7e62c6eb0b2010884b69f61c555a3e # v0.19.0
+        with:
+          working-directory: app
+
+      - name: Install dependencies
+        working-directory: app
+        run: flutter pub get --enforce-lockfile
+
+      # key.properties (git-ignored) switches build.gradle.kts to the upload key
+      - name: Write the upload keystore
+        working-directory: app
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/upload.jks"
+          cat > android/key.properties <<EOF
+          storeFile=$RUNNER_TEMP/upload.jks
+          storePassword=$ANDROID_KEYSTORE_PASSWORD
+          keyAlias=$ANDROID_KEY_ALIAS
+          keyPassword=$ANDROID_KEY_PASSWORD
+          EOF
+
+      # The run number is the versionCode: Android installs an update only when it is
+      # higher than the installed one.
+      - name: Build the APK
+        working-directory: app
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+          DEFAULT_SERVER_ADDRESS: ${{ secrets.DEFAULT_SERVER_ADDRESS }}
+        run: |
+          # Flutter passes the defines on in base64, which GitHub does not mask by itself
+          echo "::add-mask::$(printf 'DEFAULT_SERVER_ADDRESS=%s' "$DEFAULT_SERVER_ADDRESS" | base64 -w0)"
+          flutter build apk --release \
+            --build-number="$BUILD_NUMBER" \
+            --dart-define="DEFAULT_SERVER_ADDRESS=$DEFAULT_SERVER_ADDRESS"
+
+      # Pinned by package-lock.json. The CLI does not need the install scripts of its dependencies.
+      - name: Install the Firebase CLI
+        working-directory: .github/firebase-tools
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Upload to Firebase App Distribution
+        env:
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+          FIREBASE_ANDROID_APP_ID: ${{ secrets.FIREBASE_ANDROID_APP_ID }}
+          FIREBASE_TESTER_GROUPS: ${{ vars.FIREBASE_TESTER_GROUPS || 'testers' }}
+          REF_NAME: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/firebase-sa.json"
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON" > "$GOOGLE_APPLICATION_CREDENTIALS"
+          .github/firebase-tools/node_modules/.bin/firebase appdistribution:distribute \
+            app/build/app/outputs/flutter-apk/app-release.apk \
+            --app "$FIREBASE_ANDROID_APP_ID" \
+            --groups "$FIREBASE_TESTER_GROUPS" \
+            --release-notes "$REF_NAME (${SHA:0:7})"
+
+      - name: Delete the signing and service account files
+        if: always()
+        run: rm -f "$RUNNER_TEMP/upload.jks" "$RUNNER_TEMP/firebase-sa.json" app/android/key.properties

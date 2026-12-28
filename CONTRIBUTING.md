@@ -78,7 +78,8 @@ The Odoo module is linted with [ruff](https://docs.astral.sh/ruff/) (`ruff.toml`
 - [release-please](https://github.com/googleapis/release-please) keeps a release pull request
   open from those commits. Merging it bumps the version of the server and the app
   (`gradle.properties`, `app/pubspec.yaml`, `version.txt`), updates `CHANGELOG.md` and tags
-  `vX.Y.Z`, which publishes the images tagged `X.Y.Z` and `X.Y`. The Odoo module keeps its own
+  `vX.Y.Z`, which publishes the images tagged `X.Y.Z` and `X.Y` and distributes the mobile apps
+  ([below](#mobile-distribution)). The Odoo module keeps its own
   `18.0.x.y.z` version in `__manifest__.py`, bumped by hand.
 
 ## Continuous integration
@@ -87,6 +88,8 @@ The Odoo module is linted with [ruff](https://docs.astral.sh/ruff/) (`ruff.toml`
 |----------|---------|--------------|
 | `ci.yml` | push to `main`, pull request | ruff and the Odoo 18 tests; server lint and tests; app codegen check, format, analysis and tests; multi-arch image build and smoke test; SonarCloud scan and quality gate; on `main`, publishes the images `latest` and `sha-<commit>` |
 | `publish-images.yml` | called by `ci.yml`, tag `v*`, manual | pushes `ghcr.io/litote/coop-assistant-server` and `-web` (amd64 + arm64, provenance and SBOM) |
+| `android-distribution.yml` | tag `v*`, manual | signed APK, uploaded to Firebase App Distribution |
+| `ios-distribution.yml` | tag `v*`, manual | signed IPA, uploaded to TestFlight |
 | `pr-title.yml` | pull request | Conventional Commits title; Dependabot commit guard |
 | `zizmor.yml` | push, pull request | security audit of the workflows ([`.github/zizmor.yml`](.github/zizmor.yml)) |
 | `release-please.yml` | push to `main` | release pull request, then tag and GitHub release |
@@ -100,6 +103,69 @@ Actions are pinned to a commit SHA; shared steps come from
 | `GRADLE_ENCRYPTION_KEY` | encrypts the Gradle configuration cache saved by CI |
 | `SONAR_TOKEN` | SonarCloud analysis (project `Litote_coop-assistant`, automatic analysis disabled) |
 | `RELEASE_PLEASE_APP_ID`, `RELEASE_PLEASE_APP_PRIVATE_KEY` | GitHub App that opens the release pull request and commits to Dependabot branches, so that CI runs on them |
+
+The distribution workflows read theirs from environments: see below.
+
+## Mobile distribution
+
+Testers get the Android app through Firebase App Distribution and the iOS app through TestFlight.
+Both apps are identified by `org.litote.coop`, which must never change: the installed apps would no
+longer be updated. The run number of the workflow is the build number.
+
+A release tag distributes an app only if its **repository** variable (**Settings → Secrets and
+variables → Actions → Variables**) is `true`: `ANDROID_DISTRIBUTION_ENABLED`,
+`IOS_DISTRIBUTION_ENABLED`. Otherwise the job is skipped. A manual run ignores them.
+
+Each workflow runs in a GitHub environment (**Settings → Environments**) that holds its secrets.
+Restrict both environments to the `main` branch and the `v*` tags.
+
+`DEFAULT_SERVER_ADDRESS`, optional in both, is the cooperative's address offered at first launch
+(e.g. `https://membres.macoop.fr`); the member can still change it. It is a secret only to keep it
+out of the public logs: it can be read in the app. Locally, pass it with
+`--dart-define=DEFAULT_SERVER_ADDRESS=…`.
+
+### Android: environment `android-distribution`
+
+| Secret | Value |
+|--------|-------|
+| `ANDROID_KEYSTORE_BASE64` | upload keystore: `base64 -w0 upload.jks` |
+| `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | its password, the alias of the key and the password of the key |
+| `FIREBASE_ANDROID_APP_ID` | Firebase app ID (`1:…:android:…`) |
+| `FIREBASE_SERVICE_ACCOUNT_JSON` | JSON key of the service account |
+
+1. Create the keystore once and back it up: an app signed with another key cannot update the
+   installed one.
+   `keytool -genkeypair -v -keystore upload.jks -keyalg RSA -keysize 2048 -validity 10000 -alias upload`
+2. In the [Firebase console](https://console.firebase.google.com), add an Android app with the
+   package name `org.litote.coop` (`google-services.json` is not needed).
+3. In **App Distribution**, click **Get started**, then create a group of testers with the alias
+   `testers` (or set the variable `FIREBASE_TESTER_GROUPS`, comma-separated).
+4. In Google Cloud **IAM → Service accounts**, create an account with the **Firebase App
+   Distribution Admin** role and a JSON key.
+
+Without `app/android/key.properties`, which the workflow writes, release builds are signed with the
+debug key. The Firebase CLI is pinned in `.github/firebase-tools`.
+
+### iOS: environment `testflight`
+
+| Secret | Value |
+|--------|-------|
+| `APPLE_TEAM_ID` | Apple Developer team ID |
+| `APPLE_CERTIFICATE_BASE64`, `APPLE_CERTIFICATE_PASSWORD` | Apple Distribution certificate (`.p12`, base64) and its password |
+| `APPLE_PROVISIONING_PROFILE_BASE64` | App Store provisioning profile of `org.litote.coop` (base64) |
+| `APP_STORE_CONNECT_API_KEY_BASE64`, `APP_STORE_CONNECT_API_KEY_ID`, `APP_STORE_CONNECT_ISSUER_ID` | App Store Connect API key (`.p8`, base64), its ID and its issuer |
+
+1. In the [Apple developer portal](https://developer.apple.com/account/resources), register the App ID
+   `org.litote.coop`, then create an **App Store Connect** provisioning profile for it with the
+   distribution certificate. Both expire after a year.
+2. In [App Store Connect](https://appstoreconnect.apple.com), create the app with this bundle ID, and
+   an API key under **Users and Access → Integrations**.
+3. In **TestFlight**, add the testers. External testers need Apple's beta review, which asks for a demo
+   account: signing in must not depend on a code sent by e-mail to someone else.
+
+`Info.plist` declares that the app uses no encryption subject to export rules
+(`ITSAppUsesNonExemptEncryption`): it only relies on HTTPS and the system's keychain. Review this
+declaration if the app starts encrypting data itself.
 
 ## AI agents
 
