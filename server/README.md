@@ -32,7 +32,7 @@ App ──HTTPS──▶ Caddy ──▶ server 127.0.0.1:8080 ──SELECT─�
 | Names | `ir_translation` in the member's language, else the stored name. |
 | `price_incl` | The point of sale's pricelist fixed price for the product, else `list_price`, then Odoo 12's `compute_all` (percent, fixed, division, group taxes; included taxes; `include_base_amount`; per-tax or global rounding). Other pricelist rules are not applied: the server logs a warning at start-up if there are any. |
 | `labels` | `product_label` (module `coop_default_pricetag`), by name: `ORGANIC_LABELS` and `LOCAL_LABELS`. A label archived in Odoo still counts on the products that carry it. If the role may not read the label tables, a warning is logged and no label is served. |
-| `weight`, `volume` | The template's, converted to kilograms and litres from `weight_uom_id` and `volume_uom_id` (module `product_logistics_uom`; kilograms and litres when unset). |
+| `weight`, `volume` | The template's, converted to kilograms and litres from `weight_uom_id` and `volume_uom_id` (module `product_logistics_uom`; kilograms and litres when unset). Neither is served without that module. |
 | Pictures | `image_variant`, else the template's `image`, from the filestore or the database, scaled to 256 px and cached on disk. |
 | Product variants | Names do not include the attribute values (the cooperative has no variants). |
 

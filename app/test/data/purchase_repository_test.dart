@@ -21,6 +21,7 @@ const _withoutLabels = [
   'ALTER TABLE products DROP COLUMN labels',
   'ALTER TABLE products DROP COLUMN weight',
   'ALTER TABLE products DROP COLUMN volume',
+  'ALTER TABLE products DROP COLUMN stale',
 ];
 
 PurchaseLine _line(int id, {double qty = 1}) => PurchaseLine(

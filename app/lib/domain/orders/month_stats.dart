@@ -83,9 +83,11 @@ class MonthStats {
 String categoryOfLine(PurchaseLine line, Map<int, String> categoryOf) =>
     line.category ?? categoryOf[line.productId] ?? otherCategory;
 
-/// The labels of [line]: those the server sent with it, else the catalogue's ([labelsOf]).
+/// The labels of [line]: the catalogue's ([labelsOf]), else those the server sent
+/// with it. The latter date from the line's last sync, which a product labelled
+/// since does not renew; they serve for products no longer in the catalogue.
 Set<ProductLabel> labelsOfLine(PurchaseLine line, Map<int, Set<ProductLabel>> labelsOf) =>
-    line.labels ?? labelsOf[line.productId] ?? const {};
+    labelsOf[line.productId] ?? line.labels ?? const {};
 
 /// [orders] reduced to their lines of [category]; tickets without any are left out.
 List<Order> ordersInCategory(List<Order> orders, String category, Map<int, String> categoryOf) => [

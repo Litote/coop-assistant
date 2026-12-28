@@ -130,9 +130,47 @@ class TestProducts(CoopApiCase):
         self.coffee.product_tag_ids = self.env["product.tag"].create({"name": "Coffee shop"})
         self.assertEqual(self.served(self.coffee, cursor)["labels"], ["local"])
 
+    def test_labels_do_not_depend_on_the_member_language(self):
+        self.env["res.lang"]._activate_lang("fr_FR")
+        tag = self.env["product.tag"].create({"name": "Local"})
+        tag.with_context(lang="fr_FR").name = "Producteur du coin"
+        self.coffee.product_tag_ids = tag
+        served = {}
+        for lang in ("en_US", "fr_FR"):
+            self.alice.lang = lang
+            _products, cursor = self.all_products()
+            served[lang] = (self.served(self.coffee)["labels"], cursor)
+        self.assertEqual(served["en_US"][0], ["local"])
+        self.assertEqual(served["fr_FR"][0], ["local"])
+        # Nor does a change of language start the sync over.
+        self.assertEqual(self.products(served["en_US"][1])["products"], [])
+        # The name in the member's language counts as well.
+        self.env["ir.config_parameter"].set_param("coop_shopping_api.local_tags", "Producteur du coin")
+        self.alice.lang = "en_US"
+        self.assertEqual(self.served(self.coffee)["labels"], ["local"])
+
+    def set_digits(self, usage, digits):
+        self.env["decimal.precision"].search([("name", "=", usage)]).digits = digits
+
     def test_volume_is_served_in_litres(self):
-        self.coffee.volume = 0.02  # m³
-        self.assertEqual(self.served(self.coffee)["volume"], 20)
+        self.set_digits("Volume", 6)
+        self.coffee.volume = 0.00075  # m³
+        self.assertEqual(self.served(self.coffee)["volume"], 0.75)
+
+    def test_a_size_odoo_rounded_too_much_is_not_served(self):
+        self.set_digits("Volume", 2)
+        self.set_digits("Stock Weight", 2)
+        self.coffee.write({"volume": 0.005, "weight": 0.125})  # stored as 0.01 m³ and 0.13 kg
+        served = self.served(self.coffee)
+        self.assertEqual((served["volume"], served["weight"]), (None, None))
+
+    def test_a_finer_precision_serves_the_catalogue_again(self):
+        self.set_digits("Stock Weight", 2)
+        self.coffee.weight = 0.2
+        self._age_products()
+        _products, cursor = self.all_products()
+        self.set_digits("Stock Weight", 3)
+        self.assertEqual(self.served(self.coffee, cursor)["weight"], 0.2)
 
     def test_price_includes_taxes(self):
         tax = self.env["account.tax"].create(

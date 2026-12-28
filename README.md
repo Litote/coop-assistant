@@ -38,7 +38,13 @@ password `coop-password-1` (Odoo administrator: `admin` / `admin`).
 
 Products are shown as organic or local from their Odoo product tags: `Bio` or `Organic`, and
 `Local`, whatever the case. The system parameters `coop_shopping_api.organic_tags` and
-`coop_shopping_api.local_tags` (comma separated) name other tags.
+`coop_shopping_api.local_tags` (comma separated) name other tags, in any installed language.
+
+The price per kilogram or litre comes from the products' weight and volume. Odoo rounds them to
+two decimals by default, which is 10 litres for a volume in m³; the module leaves out the values
+this may change by more than 2 %. Set the decimal accuracy (Settings > Technical) of `Volume` to 6
+and of `Stock Weight` to 3, **then** enter the volumes and small weights: those entered before
+stay rounded.
 
 ## Tests
 

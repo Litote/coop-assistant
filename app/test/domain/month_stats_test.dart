@@ -101,15 +101,18 @@ void main() {
       expect(stats.labelShare(local), closeTo(0.3, 1e-9));
     });
 
-    test("a line's own labels come first, then the catalogue's, else none", () {
+    test("the catalogue's labels come first, being the current ones, then the line's, else none", () {
       const catalogue = {
         5: {local},
+        7: <ProductLabel>{},
       };
-      final served = _line(1, 1, november, productId: 5, name: 'Café', qty: 1, total: 5, labels: const {});
-      final known = _line(2, 1, november, productId: 5, name: 'Café', qty: 1, total: 5);
-      final unknown = _line(3, 1, november, productId: 9, name: 'Ancien', qty: 1, total: 5);
-      expect(labelsOfLine(served, catalogue), isEmpty);
-      expect(labelsOfLine(known, catalogue), {local});
+      final labelledSince = _line(1, 1, november, productId: 5, name: 'Café', qty: 1, total: 5, labels: const {});
+      final unlabelledSince = _line(2, 1, november, productId: 7, name: 'Thé', qty: 1, total: 5, labels: const {local});
+      final withdrawn = _line(3, 1, november, productId: 9, name: 'Ancien', qty: 1, total: 5, labels: const {organic});
+      final unknown = _line(4, 1, november, productId: 9, name: 'Ancien', qty: 1, total: 5);
+      expect(labelsOfLine(labelledSince, catalogue), {local});
+      expect(labelsOfLine(unlabelledSince, catalogue), isEmpty);
+      expect(labelsOfLine(withdrawn, catalogue), {organic});
       expect(labelsOfLine(unknown, catalogue), isEmpty);
     });
 

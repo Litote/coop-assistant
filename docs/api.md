@@ -87,7 +87,7 @@ Every other route requires `Authorization: Bearer <token>`; otherwise
   values it does not know. The Odoo module takes them from the product tags, the
   server from the cooperative's product labels (see the READMEs).
 - `weight` (kilograms) and `volume` (litres) are those of one `uom`, `null` when the
-  cooperative did not fill them in. The app computes the price per kilogram or litre.
+  cooperative did not fill them in or when they are not precise enough. The app computes the price per kilogram or litre.
 - `labels`, `weight` and `volume` were added after `has_image`: a client must accept
   products without them.
 - A first sync (no cursor) lists the catalogue. Later syncs serve what changed;
@@ -99,6 +99,8 @@ Every other route requires `Authorization: Bearer <token>`; otherwise
   ones included. The same goes for purchases.
 - Known limit: renaming a category, changing a tax rate or changing a label's products
   from the label itself (not from the product) does not re-serve the products concerned.
+  Labelling a product does not re-serve its purchase lines: prefer the labels of the
+  catalogue, and those of the line for a product no longer in it.
 
 `GET /coop_app/v1/products/{id}/image` — the picture (256 px) of a catalogue
 product with `has_image`; `404 NOT_FOUND` otherwise. Send the token as for any

@@ -29,6 +29,8 @@ LABEL_TAGS = {
     "organic": ("coop_shopping_api.organic_tags", "Bio,Organic"),
     "local": ("coop_shopping_api.local_tags", "Local"),
 }
+# How far from the entered value the rounding of a weight or volume may be, at worst.
+MAX_SIZE_ERROR = 0.02
 
 
 def _route(path, methods, auth="coop_app"):
@@ -86,14 +88,20 @@ def _decode_cursor(cursor):
 def _label_tags():
     """The product tags served as labels: ``{tag id: label}``."""
     params = request.env["ir.config_parameter"].sudo()
-    kinds = {
-        name.strip().lower(): label
+    names = {
+        label: {name.strip().lower() for name in params.get_param(parameter, default).split(",") if name.strip()}
         for label, (parameter, default) in LABEL_TAGS.items()
-        for name in params.get_param(parameter, default).split(",")
-        if name.strip()
     }
-    tags = request.env["product.tag"].sudo().search([], order="id")
-    return {tag.id: kinds[tag.name.strip().lower()] for tag in tags if tag.name.strip().lower() in kinds}
+    # Tag names are translated: matched in every language, so that the labels do
+    # not depend on the member's.
+    languages = [code for code, _name in request.env["res.lang"].get_installed()]
+    label_tags = {}
+    for tag in request.env["product.tag"].sudo().search([], order="id"):
+        tag_names = {tag.with_context(lang=language).name.strip().lower() for language in languages}
+        label = next((label for label in LABEL_TAGS if names[label] & tag_names), None)
+        if label:
+            label_tags[tag.id] = label
+    return label_tags
 
 
 def _labels_of(product, label_tags):
@@ -105,6 +113,23 @@ def _label_scope(label_tags):
     """What the labels served were computed for: a cursor computed for other
     labels starts over, or the products already synced would keep theirs."""
     return "l" + ",".join(f"{tag_id}:{label}" for tag_id, label in label_tags.items())
+
+
+def _size_digits():
+    """Decimals Odoo keeps of the weights and of the volumes."""
+    precision = request.env["decimal.precision"]
+    return precision.precision_get("Stock Weight"), precision.precision_get("Volume")
+
+
+def _product_scope(label_tags):
+    """What a catalogue cursor is computed for: the labels, and the precision that
+    decides which weights and volumes are served."""
+    return "{}d{}.{}".format(_label_scope(label_tags), *_size_digits())
+
+
+def _precise(size, digits):
+    """Whether ``size``, rounded to ``digits`` decimals, is close enough to what was entered."""
+    return 0.5 * 10**-digits <= MAX_SIZE_ERROR * size + 1e-9
 
 
 def _purchase_scope(label_tags):
@@ -281,7 +306,7 @@ class CoopShoppingApi(http.Controller):
             return _invalid_cursor()
         after, bootstrap_start, received_scope = decoded
         label_tags = _label_tags()
-        scope = _label_scope(label_tags)
+        scope = _product_scope(label_tags)
         if cursor and received_scope != scope:
             # Everything again, products out of the catalogue included since the
             # app may still hold them.
@@ -380,7 +405,7 @@ class CoopShoppingApi(http.Controller):
 
     @staticmethod
     def _weight_and_volume(product):
-        """Of one unit, in kilograms and in litres; ``None`` when not filled in.
+        """Of one unit, in kilograms and in litres; ``None`` when not filled in or too rounded.
 
         Odoo holds them in the units chosen in its settings (kg or lb, m³ or ft³).
         """
@@ -391,7 +416,11 @@ class CoopShoppingApi(http.Controller):
         volume = template._get_volume_uom_id_from_ir_config_parameter()._compute_quantity(
             product.volume, request.env.ref("uom.product_uom_litre").sudo(), round=False
         )
-        return {"weight": round(weight, 6) or None, "volume": round(volume, 6) or None}
+        weight_digits, volume_digits = _size_digits()
+        return {
+            "weight": round(weight, 6) or None if _precise(product.weight, weight_digits) else None,
+            "volume": round(volume, 6) or None if _precise(product.volume, volume_digits) else None,
+        }
 
     @staticmethod
     def _price_incl(product, company):

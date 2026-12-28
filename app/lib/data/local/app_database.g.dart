@@ -1017,8 +1017,31 @@ class $ProductsTable extends Products with TableInfo<$ProductsTable, ProductRow>
     type: DriftSqlType.double,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _staleMeta = const VerificationMeta('stale');
   @override
-  List<GeneratedColumn> get $columns => [id, name, barcode, category, uom, priceIncl, hasImage, labels, weight, volume];
+  late final GeneratedColumn<bool> stale = GeneratedColumn<bool>(
+    'stale',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways('CHECK ("stale" IN (0, 1))'),
+    defaultValue: const Constant(false),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    name,
+    barcode,
+    category,
+    uom,
+    priceIncl,
+    hasImage,
+    labels,
+    weight,
+    volume,
+    stale,
+  ];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -1063,6 +1086,9 @@ class $ProductsTable extends Products with TableInfo<$ProductsTable, ProductRow>
     if (data.containsKey('volume')) {
       context.handle(_volumeMeta, volume.isAcceptableOrUnknown(data['volume']!, _volumeMeta));
     }
+    if (data.containsKey('stale')) {
+      context.handle(_staleMeta, stale.isAcceptableOrUnknown(data['stale']!, _staleMeta));
+    }
     return context;
   }
 
@@ -1084,6 +1110,7 @@ class $ProductsTable extends Products with TableInfo<$ProductsTable, ProductRow>
       ),
       weight: attachedDatabase.typeMapping.read(DriftSqlType.double, data['${effectivePrefix}weight']),
       volume: attachedDatabase.typeMapping.read(DriftSqlType.double, data['${effectivePrefix}volume']),
+      stale: attachedDatabase.typeMapping.read(DriftSqlType.bool, data['${effectivePrefix}stale'])!,
     );
   }
 
@@ -1106,6 +1133,10 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
   final Set<ProductLabel> labels;
   final double? weight;
   final double? volume;
+
+  /// Not served yet by the sync from scratch in progress, which drops it if it
+  /// never is.
+  final bool stale;
   const ProductRow({
     required this.id,
     required this.name,
@@ -1117,6 +1148,7 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
     required this.labels,
     this.weight,
     this.volume,
+    required this.stale,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1139,6 +1171,7 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
     if (!nullToAbsent || volume != null) {
       map['volume'] = Variable<double>(volume);
     }
+    map['stale'] = Variable<bool>(stale);
     return map;
   }
 
@@ -1154,6 +1187,7 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
       labels: Value(labels),
       weight: weight == null && nullToAbsent ? const Value.absent() : Value(weight),
       volume: volume == null && nullToAbsent ? const Value.absent() : Value(volume),
+      stale: Value(stale),
     );
   }
 
@@ -1170,6 +1204,7 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
       labels: serializer.fromJson<Set<ProductLabel>>(json['labels']),
       weight: serializer.fromJson<double?>(json['weight']),
       volume: serializer.fromJson<double?>(json['volume']),
+      stale: serializer.fromJson<bool>(json['stale']),
     );
   }
   @override
@@ -1186,6 +1221,7 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
       'labels': serializer.toJson<Set<ProductLabel>>(labels),
       'weight': serializer.toJson<double?>(weight),
       'volume': serializer.toJson<double?>(volume),
+      'stale': serializer.toJson<bool>(stale),
     };
   }
 
@@ -1200,6 +1236,7 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
     Set<ProductLabel>? labels,
     Value<double?> weight = const Value.absent(),
     Value<double?> volume = const Value.absent(),
+    bool? stale,
   }) => ProductRow(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -1211,6 +1248,7 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
     labels: labels ?? this.labels,
     weight: weight.present ? weight.value : this.weight,
     volume: volume.present ? volume.value : this.volume,
+    stale: stale ?? this.stale,
   );
   ProductRow copyWithCompanion(ProductsCompanion data) {
     return ProductRow(
@@ -1224,6 +1262,7 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
       labels: data.labels.present ? data.labels.value : this.labels,
       weight: data.weight.present ? data.weight.value : this.weight,
       volume: data.volume.present ? data.volume.value : this.volume,
+      stale: data.stale.present ? data.stale.value : this.stale,
     );
   }
 
@@ -1239,13 +1278,14 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
           ..write('hasImage: $hasImage, ')
           ..write('labels: $labels, ')
           ..write('weight: $weight, ')
-          ..write('volume: $volume')
+          ..write('volume: $volume, ')
+          ..write('stale: $stale')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, name, barcode, category, uom, priceIncl, hasImage, labels, weight, volume);
+  int get hashCode => Object.hash(id, name, barcode, category, uom, priceIncl, hasImage, labels, weight, volume, stale);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -1259,7 +1299,8 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
           other.hasImage == this.hasImage &&
           other.labels == this.labels &&
           other.weight == this.weight &&
-          other.volume == this.volume);
+          other.volume == this.volume &&
+          other.stale == this.stale);
 }
 
 class ProductsCompanion extends UpdateCompanion<ProductRow> {
@@ -1273,6 +1314,7 @@ class ProductsCompanion extends UpdateCompanion<ProductRow> {
   final Value<Set<ProductLabel>> labels;
   final Value<double?> weight;
   final Value<double?> volume;
+  final Value<bool> stale;
   const ProductsCompanion({
     this.id = const Value.absent(),
     this.name = const Value.absent(),
@@ -1284,6 +1326,7 @@ class ProductsCompanion extends UpdateCompanion<ProductRow> {
     this.labels = const Value.absent(),
     this.weight = const Value.absent(),
     this.volume = const Value.absent(),
+    this.stale = const Value.absent(),
   });
   ProductsCompanion.insert({
     this.id = const Value.absent(),
@@ -1296,6 +1339,7 @@ class ProductsCompanion extends UpdateCompanion<ProductRow> {
     this.labels = const Value.absent(),
     this.weight = const Value.absent(),
     this.volume = const Value.absent(),
+    this.stale = const Value.absent(),
   }) : name = Value(name),
        category = Value(category),
        uom = Value(uom),
@@ -1311,6 +1355,7 @@ class ProductsCompanion extends UpdateCompanion<ProductRow> {
     Expression<String>? labels,
     Expression<double>? weight,
     Expression<double>? volume,
+    Expression<bool>? stale,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -1323,6 +1368,7 @@ class ProductsCompanion extends UpdateCompanion<ProductRow> {
       if (labels != null) 'labels': labels,
       if (weight != null) 'weight': weight,
       if (volume != null) 'volume': volume,
+      if (stale != null) 'stale': stale,
     });
   }
 
@@ -1337,6 +1383,7 @@ class ProductsCompanion extends UpdateCompanion<ProductRow> {
     Value<Set<ProductLabel>>? labels,
     Value<double?>? weight,
     Value<double?>? volume,
+    Value<bool>? stale,
   }) {
     return ProductsCompanion(
       id: id ?? this.id,
@@ -1349,6 +1396,7 @@ class ProductsCompanion extends UpdateCompanion<ProductRow> {
       labels: labels ?? this.labels,
       weight: weight ?? this.weight,
       volume: volume ?? this.volume,
+      stale: stale ?? this.stale,
     );
   }
 
@@ -1385,6 +1433,9 @@ class ProductsCompanion extends UpdateCompanion<ProductRow> {
     if (volume.present) {
       map['volume'] = Variable<double>(volume.value);
     }
+    if (stale.present) {
+      map['stale'] = Variable<bool>(stale.value);
+    }
     return map;
   }
 
@@ -1400,7 +1451,8 @@ class ProductsCompanion extends UpdateCompanion<ProductRow> {
           ..write('hasImage: $hasImage, ')
           ..write('labels: $labels, ')
           ..write('weight: $weight, ')
-          ..write('volume: $volume')
+          ..write('volume: $volume, ')
+          ..write('stale: $stale')
           ..write(')'))
         .toString();
   }
@@ -2436,6 +2488,7 @@ typedef $$ProductsTableCreateCompanionBuilder =
       Value<Set<ProductLabel>> labels,
       Value<double?> weight,
       Value<double?> volume,
+      Value<bool> stale,
     });
 typedef $$ProductsTableUpdateCompanionBuilder =
     ProductsCompanion Function({
@@ -2449,6 +2502,7 @@ typedef $$ProductsTableUpdateCompanionBuilder =
       Value<Set<ProductLabel>> labels,
       Value<double?> weight,
       Value<double?> volume,
+      Value<bool> stale,
     });
 
 class $$ProductsTableFilterComposer extends Composer<_$AppDatabase, $ProductsTable> {
@@ -2485,6 +2539,8 @@ class $$ProductsTableFilterComposer extends Composer<_$AppDatabase, $ProductsTab
 
   ColumnFilters<double> get volume =>
       $composableBuilder(column: $table.volume, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<bool> get stale => $composableBuilder(column: $table.stale, builder: (column) => ColumnFilters(column));
 }
 
 class $$ProductsTableOrderingComposer extends Composer<_$AppDatabase, $ProductsTable> {
@@ -2523,6 +2579,9 @@ class $$ProductsTableOrderingComposer extends Composer<_$AppDatabase, $ProductsT
 
   ColumnOrderings<double> get volume =>
       $composableBuilder(column: $table.volume, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<bool> get stale =>
+      $composableBuilder(column: $table.stale, builder: (column) => ColumnOrderings(column));
 }
 
 class $$ProductsTableAnnotationComposer extends Composer<_$AppDatabase, $ProductsTable> {
@@ -2553,6 +2612,8 @@ class $$ProductsTableAnnotationComposer extends Composer<_$AppDatabase, $Product
   GeneratedColumn<double> get weight => $composableBuilder(column: $table.weight, builder: (column) => column);
 
   GeneratedColumn<double> get volume => $composableBuilder(column: $table.volume, builder: (column) => column);
+
+  GeneratedColumn<bool> get stale => $composableBuilder(column: $table.stale, builder: (column) => column);
 }
 
 class $$ProductsTableTableManager
@@ -2590,6 +2651,7 @@ class $$ProductsTableTableManager
                 Value<Set<ProductLabel>> labels = const Value.absent(),
                 Value<double?> weight = const Value.absent(),
                 Value<double?> volume = const Value.absent(),
+                Value<bool> stale = const Value.absent(),
               }) => ProductsCompanion(
                 id: id,
                 name: name,
@@ -2601,6 +2663,7 @@ class $$ProductsTableTableManager
                 labels: labels,
                 weight: weight,
                 volume: volume,
+                stale: stale,
               ),
           createCompanionCallback:
               ({
@@ -2614,6 +2677,7 @@ class $$ProductsTableTableManager
                 Value<Set<ProductLabel>> labels = const Value.absent(),
                 Value<double?> weight = const Value.absent(),
                 Value<double?> volume = const Value.absent(),
+                Value<bool> stale = const Value.absent(),
               }) => ProductsCompanion.insert(
                 id: id,
                 name: name,
@@ -2625,6 +2689,7 @@ class $$ProductsTableTableManager
                 labels: labels,
                 weight: weight,
                 volume: volume,
+                stale: stale,
               ),
           withReferenceMapper: (p0) => p0
               .map(

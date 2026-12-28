@@ -12,6 +12,7 @@ import coop.assistant.server.db.withConnection
 import io.ktor.http.HttpStatusCode
 import org.slf4j.LoggerFactory
 import java.math.BigDecimal
+import java.sql.Connection
 import java.sql.SQLException
 import java.time.Clock
 import java.time.Duration
@@ -116,9 +117,9 @@ data class ProductRow(
     val category: String,
     val uom: String,
     val listPrice: BigDecimal,
-    /** Of one unit, in kilograms; `null` when the cooperative did not fill it in. */
+    /** Of one unit, in kilograms; `null` when not filled in or in an unknown unit. */
     val weight: BigDecimal?,
-    /** Of one unit, in litres; `null` when the cooperative did not fill it in. */
+    /** Of one unit, in litres; `null` when not filled in or in an unknown unit. */
     val volume: BigDecimal?,
 )
 
@@ -588,11 +589,11 @@ class OdooDatabase(
         lang: String?,
     ): List<ProductRow> =
         dataSource.withConnection { db ->
+            val sized = hasSizeUnits(db)
             db.query(
                 """
             SELECT pp.id, pt.id AS template_id, pp.barcode, pt.list_price,
-                   ROUND(NULLIF(pt.weight, 0) / COALESCE(wu.factor, 1), 6) AS weight,
-                   ROUND(NULLIF(pt.volume, 0) / COALESCE(vu.factor, 1), 6) AS volume,
+                   ${if (sized) SIZES else NO_SIZES},
                    COALESCE(NULLIF(tn.value, ''), pt.name) AS name,
                    COALESCE(NULLIF(tc.value, ''), pc.name, categ.name) AS category,
                    COALESCE(NULLIF(tu.value, ''), u.name) AS uom
@@ -600,8 +601,7 @@ class OdooDatabase(
               JOIN product_template pt ON pt.id = pp.product_tmpl_id
               JOIN product_category categ ON categ.id = pt.categ_id
               JOIN uom_uom u ON u.id = pt.uom_id
-              LEFT JOIN uom_uom wu ON wu.id = pt.weight_uom_id
-              LEFT JOIN uom_uom vu ON vu.id = pt.volume_uom_id
+              ${if (sized) SIZE_UNIT_JOINS else ""}
               LEFT JOIN pos_category pc ON pc.id = pt.pos_categ_id
               ${translationJoin("tn", "product.template,name", "pt.id")}
               ${translationJoin("tc", "pos.category,name", "pc.id")}
@@ -626,6 +626,24 @@ class OdooDatabase(
                 )
             }
         }
+
+    /**
+     * Whether products say the units of their weight and volume: both columns come
+     * from the module product_logistics_uom. Asked each time, as the copy is replaced
+     * under the running server.
+     */
+    private fun hasSizeUnits(db: Connection): Boolean =
+        db
+            .query(
+                """
+            SELECT 1
+              FROM pg_attribute
+             WHERE attrelid = 'product_template'::regclass
+               AND attname IN ('weight_uom_id', 'volume_uom_id')
+               AND NOT attisdropped
+            """,
+            ) { it.getInt(1) }
+            .size == 2
 
     /**
      * The labels in use the app knows, by id; archived ones included, as they stay
@@ -867,6 +885,13 @@ class OdooDatabase(
 
         /** PostgreSQL's `undefined_table` and `insufficient_privilege`. */
         val LABELS_UNREADABLE = setOf("42P01", "42501")
+
+        const val SIZES =
+            "ROUND(NULLIF(pt.weight, 0) / COALESCE(wu.factor, 1), 6) AS weight, " +
+                "ROUND(NULLIF(pt.volume, 0) / COALESCE(vu.factor, 1), 6) AS volume"
+        const val NO_SIZES = "NULL::numeric AS weight, NULL::numeric AS volume"
+        const val SIZE_UNIT_JOINS =
+            "LEFT JOIN uom_uom wu ON wu.id = pt.weight_uom_id LEFT JOIN uom_uom vu ON vu.id = pt.volume_uom_id"
         const val EPOCH = "TIMESTAMP '1970-01-01'"
 
         /** What makes a product part of the shop's catalogue. */

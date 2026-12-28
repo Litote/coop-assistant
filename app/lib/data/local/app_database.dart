@@ -67,6 +67,10 @@ class Products extends Table {
   RealColumn get weight => real().nullable()();
   RealColumn get volume => real().nullable()();
 
+  /// Not served yet by the sync from scratch in progress, which drops it if it
+  /// never is.
+  BoolColumn get stale => boolean().withDefault(const Constant(false))();
+
   @override
   Set<Column<Object>> get primaryKey => {id};
 }
@@ -136,6 +140,7 @@ class AppDatabase extends _$AppDatabase {
           await migrator.addColumn(products, products.labels);
           await migrator.addColumn(products, products.weight);
           await migrator.addColumn(products, products.volume);
+          await migrator.addColumn(products, products.stale);
         }
         // Both feeds again, for the labels of what is already stored.
         await delete(syncCursors).go();

@@ -131,6 +131,21 @@ void main() {
     expect((await repository.watchProducts().first).map((product) => product.id), [1, 3]);
   });
 
+  test('a sync from scratch that was interrupted still drops them once resumed', () async {
+    answer(null, products: [_product(1, 'Café'), _product(2, 'Pâtes')], next: 'c1');
+    await repository.sync(_session);
+    await db.delete(db.syncCursors).go();
+    answer(null, products: [_product(1, 'Café')], next: 'c2', more: true);
+    when(() => api.products(_session, cursor: 'c2')).thenThrow(const CoopApiException(CoopApiException.network));
+    await expectLater(repository.sync(_session), throwsA(isA<CoopApiException>()));
+    expect((await repository.watchProducts().first).map((product) => product.id), [1, 2]);
+
+    answer('c2', products: [_product(3, 'Thé')], next: 'c3');
+    await repository.sync(_session);
+
+    expect((await repository.watchProducts().first).map((product) => product.id), [1, 3]);
+  });
+
   test('clear drops the catalogue and its cursor, not the purchases cursor', () async {
     answer(null, products: [_product(1, 'Café')], next: 'c1');
     await repository.sync(_session);

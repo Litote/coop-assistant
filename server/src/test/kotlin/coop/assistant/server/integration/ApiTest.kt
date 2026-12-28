@@ -995,6 +995,25 @@ class ApiTest {
         }
 
     @Test
+    fun `without the module that gives their units, weights and volumes are left out`() {
+        fun rename(
+            from: String,
+            to: String,
+        ) = fixture.odooConnection().use {
+            it.createStatement().execute("ALTER TABLE product_template RENAME COLUMN $from TO $to")
+        }
+        rename("volume_uom_id", "volume_uom_id_away")
+        try {
+            api {
+                val (products, _) = client.sync("/products", client.token("alice@example.org"), "products")
+                assertTrue(products.isNotEmpty() && products.all { it["weight"] == JsonNull && it["volume"] == JsonNull })
+            }
+        } finally {
+            rename("volume_uom_id_away", "volume_uom_id")
+        }
+    }
+
+    @Test
     fun `an invalid product cursor is refused`() =
         api {
             val token = client.token("alice@example.org")
