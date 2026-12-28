@@ -1,4 +1,5 @@
 import 'package:coop_assistant/domain/model/product.dart';
+import 'package:coop_assistant/domain/model/product_label.dart';
 import 'package:coop_assistant/domain/model/purchase_line.dart';
 import 'package:coop_assistant/domain/orders/month_stats.dart';
 import 'package:coop_assistant/domain/orders/orders.dart';
@@ -14,6 +15,7 @@ PurchaseLine _line(
   required double total,
   String uom = 'Units',
   String? category,
+  Set<ProductLabel>? labels,
 }) => PurchaseLine(
   id: id,
   orderId: orderId,
@@ -24,6 +26,7 @@ PurchaseLine _line(
   qty: qty,
   totalIncl: total,
   category: category,
+  labels: labels,
 );
 
 void main() {
@@ -78,6 +81,43 @@ void main() {
       expect(monthStats(orders, DateTime(2026, 9), categories).total, 0);
       expect(monthStats(orders, DateTime(2026, 10), categories).previousTotal, isNull);
       expect(monthStats(orders, DateTime(2026, 10), categories).change, isNull);
+    });
+  });
+
+  group('labels', () {
+    const organic = ProductLabel.organic;
+    const local = ProductLabel.local;
+
+    test('the part of the spending of each, returns deducted, a product counting in both', () {
+      final labelled = ordersOf([
+        _line(1, 1, november, productId: 5, name: 'Café', qty: 1, total: 5, labels: const {organic}),
+        _line(2, 1, november, productId: 7, name: 'Carottes', qty: 1, total: 4, labels: const {organic, local}),
+        _line(3, 1, november, productId: 7, name: 'Carottes', qty: -1, total: -1, labels: const {organic, local}),
+        _line(4, 1, november, productId: 9, name: 'Savon', qty: 1, total: 2, labels: const {}),
+      ]);
+      final stats = monthStats(labelled, november, const {});
+      expect(stats.byLabel, {organic: 8.0, local: 3.0});
+      expect(stats.labelShare(organic), closeTo(0.8, 1e-9));
+      expect(stats.labelShare(local), closeTo(0.3, 1e-9));
+    });
+
+    test("the catalogue's labels come first, being the current ones, then the line's, else none", () {
+      const catalogue = {
+        5: {local},
+        7: <ProductLabel>{},
+      };
+      final labelledSince = _line(1, 1, november, productId: 5, name: 'Café', qty: 1, total: 5, labels: const {});
+      final unlabelledSince = _line(2, 1, november, productId: 7, name: 'Thé', qty: 1, total: 5, labels: const {local});
+      final withdrawn = _line(3, 1, november, productId: 9, name: 'Ancien', qty: 1, total: 5, labels: const {organic});
+      final unknown = _line(4, 1, november, productId: 9, name: 'Ancien', qty: 1, total: 5);
+      expect(labelsOfLine(labelledSince, catalogue), {local});
+      expect(labelsOfLine(unlabelledSince, catalogue), isEmpty);
+      expect(labelsOfLine(withdrawn, catalogue), {organic});
+      expect(labelsOfLine(unknown, catalogue), isEmpty);
+    });
+
+    test('nothing spent: no share', () {
+      expect(monthStats(const [], november, const {}).labelShare(organic), 0);
     });
   });
 

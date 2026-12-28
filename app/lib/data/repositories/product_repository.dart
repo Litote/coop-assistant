@@ -31,11 +31,16 @@ class ProductRepository {
       );
 
   /// Fetches what changed in the catalogue since the last sync. Each page is
-  /// stored together with its cursor, so an interrupted sync resumes.
+  /// stored together with its cursor, so an interrupted sync resumes. A sync from
+  /// scratch lists the catalogue only: what it did not bring is dropped at its
+  /// end, even when it was interrupted meanwhile.
   Future<void> sync(Session session) async {
     var cursor = (await (_db.select(
       _db.syncCursors,
     )..where((row) => row.feed.equals(_feed))).getSingleOrNull())?.cursor;
+    if (cursor == null) {
+      await _db.update(_db.products).write(const ProductsCompanion(stale: Value(true)));
+    }
     var hasMore = true;
     while (hasMore) {
       final page = await _api.products(session, cursor: cursor);
@@ -63,6 +68,10 @@ class ProductRepository {
               uom: product.uom,
               priceIncl: product.priceIncl,
               hasImage: Value(product.hasImage),
+              labels: Value(product.labels),
+              weight: Value(product.weight),
+              volume: Value(product.volume),
+              stale: const Value(false),
             ),
         ])
         // A price point is recorded when a product appears and whenever its price moves.
@@ -72,6 +81,9 @@ class ProductRepository {
               CataloguePricesCompanion.insert(productId: product.id, recordedAt: recordedAt, price: product.priceIncl),
         ])
         ..deleteWhere(_db.products, (row) => row.id.isIn(page.removedIds));
+      if (!page.hasMore) {
+        batch.deleteWhere(_db.products, (row) => row.stale);
+      }
     });
     if (page.nextCursor case final next?) {
       await _db.into(_db.syncCursors).insertOnConflictUpdate(SyncCursorsCompanion.insert(feed: _feed, cursor: next));
@@ -93,5 +105,8 @@ class ProductRepository {
     uom: row.uom,
     priceIncl: row.priceIncl,
     hasImage: row.hasImage,
+    labels: row.labels,
+    weight: row.weight,
+    volume: row.volume,
   );
 }

@@ -76,18 +76,31 @@ Every other route requires `Authorization: Bearer <token>`; otherwise
 ```json
 {"products": [{"id": 2, "name": "Café moulu 250g", "barcode": "3760000000017",
                "category": "Épicerie", "uom": "Units", "price_incl": 4.9,
-               "has_image": true, "active": true}],
+               "has_image": true, "active": true,
+               "labels": ["organic"], "weight": 0.25, "volume": null}],
  "next_cursor": "…", "has_more": false}
 ```
 
 - `price_incl` is the public price of one `uom`, taxes included. `category` is
   the point-of-sale category, else the internal one.
+- `labels`: `organic`, `local`, or both; empty for neither. A client ignores the
+  values it does not know. The Odoo module takes them from the product tags, the
+  server from the cooperative's product labels (see the READMEs).
+- `weight` (kilograms) and `volume` (litres) are those of one `uom`, `null` when the
+  cooperative did not fill them in or when they are not precise enough. The app computes the price per kilogram or litre.
+- `labels`, `weight` and `volume` were added after `has_image`: a client must accept
+  products without them.
 - A first sync (no cursor) lists the catalogue. Later syncs serve what changed;
   a product that left the catalogue (archived, withdrawn from the till) comes
   with `"active": false`: drop it.
 - Same paging and cursor rules as purchases; products may be served again.
-- Known limit: renaming a category or changing a tax rate does not re-serve the
-  products concerned.
+- When the labels served change (one is created, renamed or configured otherwise), a
+  cursor computed before starts over and every product is served again, the inactive
+  ones included. The same goes for purchases.
+- Known limit: renaming a category, changing a tax rate or changing a label's products
+  from the label itself (not from the product) does not re-serve the products concerned.
+  Labelling a product does not re-serve its purchase lines: prefer the labels of the
+  catalogue, and those of the line for a product no longer in it.
 
 `GET /coop_app/v1/products/{id}/image` — the picture (256 px) of a catalogue
 product with `has_image`; `404 NOT_FOUND` otherwise. Send the token as for any
@@ -102,7 +115,7 @@ other call.
             "order_ref": "Commande 00012-003-0004", "buyer": "Alice Martin",
             "product_id": 2, "product_name": "Café moulu 250g",
             "barcode": "3760000000017", "uom": "Units", "qty": 1.0, "total_incl": 4.5,
-            "category": "Épicerie"}],
+            "category": "Épicerie", "labels": ["organic"]}],
  "next_cursor": "…", "has_more": false}
 ```
 
@@ -119,6 +132,9 @@ other call.
   the product category), served even for a product no longer sold. Added after
   `order_ref`: a client must accept lines without it. Returns are lines with a
   negative `qty`. Unit price paid = `total_incl / qty`.
+- `labels` are the product's current ones, as `/products` gives them, whatever they
+  were on the day of the purchase. Added after `category`: a client must accept lines
+  without it.
 - Paging: call again with `next_cursor` while `has_more`. Keep the last
   `next_cursor` and send it on the next sync to get only what changed.
 - Cursors are opaque. **A line may be served again** (its ticket changed, or

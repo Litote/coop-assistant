@@ -68,6 +68,8 @@ data class PurchaseLineBody(
     val qty: Double,
     @SerialName("total_incl") val totalIncl: Double,
     val category: String,
+    /** The product's, as in [ProductBody.labels]. */
+    val labels: List<String>,
 )
 
 @Serializable
@@ -138,6 +140,12 @@ data class ProductBody(
     @SerialName("price_incl") val priceIncl: Double,
     @SerialName("has_image") val hasImage: Boolean,
     val active: Boolean,
+    /** `organic`, `local`. */
+    val labels: List<String>,
+    /** Of one `uom`, in kilograms. */
+    val weight: Double?,
+    /** Of one `uom`, in litres. */
+    val volume: Double?,
 )
 
 @Serializable

@@ -27,6 +27,7 @@ class TestPurchases(CoopApiCase):
                 "uom_po_id": cls.env.ref("uom.product_uom_kgm").id,
             }
         )
+        cls.coffee.product_tag_ids = cls.env["product.tag"].create({"name": "Bio"})
         cls.now = fields.Datetime.now()
 
     def order(self, user, lines, days_ago=1, state="paid"):
@@ -86,6 +87,7 @@ class TestPurchases(CoopApiCase):
                 "qty": 2.0,
                 "total_incl": 9.0,
                 "category": self.coffee.pos_categ_ids[:1].name or self.coffee.categ_id.name,
+                "labels": ["organic"],
             },
         )
         self.assertEqual(carrots["qty"], 0.75)
@@ -207,5 +209,6 @@ class TestPurchases(CoopApiCase):
                 "qty",
                 "total_incl",
                 "category",
+                "labels",
             },
         )

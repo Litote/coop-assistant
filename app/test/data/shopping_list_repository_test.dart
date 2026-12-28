@@ -120,6 +120,10 @@ void main() {
             'date INTEGER NOT NULL, product_id INTEGER NOT NULL, product_name TEXT NOT NULL, barcode TEXT, '
             'uom TEXT NOT NULL, qty REAL NOT NULL, total_incl REAL NOT NULL)',
           )
+          ..execute(
+            'CREATE TABLE products (id INTEGER NOT NULL PRIMARY KEY, name TEXT NOT NULL, barcode TEXT, '
+            'category TEXT NOT NULL, uom TEXT NOT NULL, price_incl REAL NOT NULL, has_image INTEGER NOT NULL DEFAULT 0)',
+          )
           ..execute('PRAGMA user_version = 2'),
       ),
     );

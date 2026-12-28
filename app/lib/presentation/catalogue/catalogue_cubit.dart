@@ -5,10 +5,18 @@ import 'package:coop_assistant/data/repositories/product_repository.dart';
 import 'package:coop_assistant/domain/catalogue/product_search.dart';
 import 'package:coop_assistant/domain/model/coop_server.dart';
 import 'package:coop_assistant/domain/model/product.dart';
+import 'package:coop_assistant/domain/model/product_label.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 class CatalogueState {
-  const CatalogueState({this.products = const [], this.query = '', this.category, this.busy = true, this.errorCode});
+  const CatalogueState({
+    this.products = const [],
+    this.query = '',
+    this.category,
+    this.labels = const {},
+    this.busy = true,
+    this.errorCode,
+  });
 
   /// The whole cached catalogue.
   final List<Product> products;
@@ -16,23 +24,34 @@ class CatalogueState {
 
   /// Category the list is narrowed to, if any.
   final String? category;
+
+  /// Labels the products listed must all have.
+  final Set<ProductLabel> labels;
   final bool busy;
   final String? errorCode;
 
   List<String> get categories => {for (final product in products) product.category}.toList()..sort();
 
-  List<Product> get visibleProducts => searchProducts(products, query: query, category: category);
+  /// The labels some product has: none from an older server.
+  Set<ProductLabel> get availableLabels => {
+    for (final label in ProductLabel.values)
+      if (products.any((product) => product.labels.contains(label))) label,
+  };
+
+  List<Product> get visibleProducts => searchProducts(products, query: query, category: category, labels: labels);
 
   CatalogueState copyWith({
     List<Product>? products,
     String? query,
     String? Function()? category,
+    Set<ProductLabel>? labels,
     bool? busy,
     String? Function()? errorCode,
   }) => CatalogueState(
     products: products ?? this.products,
     query: query ?? this.query,
     category: category == null ? this.category : category(),
+    labels: labels ?? this.labels,
     busy: busy ?? this.busy,
     errorCode: errorCode == null ? this.errorCode : errorCode(),
   );
@@ -50,9 +69,10 @@ class CatalogueCubit extends Cubit<CatalogueState> {
        super(const CatalogueState()) {
     _subscription = _products.watchProducts().listen((products) {
       if (!isClosed) {
-        // A category that disappeared from the catalogue no longer filters.
+        // A category or a label that disappeared from the catalogue no longer filters.
         final category = products.any((product) => product.category == state.category) ? state.category : null;
-        emit(state.copyWith(products: products, category: () => category));
+        final updated = state.copyWith(products: products, category: () => category);
+        emit(updated.copyWith(labels: updated.labels.intersection(updated.availableLabels)));
       }
     });
   }
@@ -81,6 +101,10 @@ class CatalogueCubit extends Cubit<CatalogueState> {
   void search(String query) => emit(state.copyWith(query: query));
 
   void selectCategory(String? category) => emit(state.copyWith(category: () => category));
+
+  void toggleLabel(ProductLabel label) => emit(
+    state.copyWith(labels: state.labels.contains(label) ? state.labels.difference({label}) : {...state.labels, label}),
+  );
 
   @override
   Future<void> close() async {

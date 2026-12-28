@@ -1,5 +1,6 @@
 import 'package:coop_assistant/domain/catalogue/product_search.dart';
 import 'package:coop_assistant/domain/model/product.dart';
+import 'package:coop_assistant/domain/model/product_label.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Product _product(int id, String name, {String category = 'Épicerie', String? barcode}) =>
@@ -34,6 +35,18 @@ void main() {
   test('a full barcode finds its product', () {
     expect(_ids(searchProducts(_products, query: '3760000000017')), [1]);
     expect(searchProducts(_products, query: '376000'), isEmpty);
+  });
+
+  test('labels narrow the search: a product must have them all', () {
+    Product labelled(int id, Set<ProductLabel> labels) =>
+        Product(id: id, name: 'Produit $id', category: 'Frais', uom: 'Units', priceIncl: 1, labels: labels);
+    final products = [
+      labelled(1, const {}),
+      labelled(2, const {ProductLabel.organic}),
+      labelled(3, const {ProductLabel.organic, ProductLabel.local}),
+    ];
+    expect(_ids(searchProducts(products, labels: {ProductLabel.organic})), [2, 3]);
+    expect(_ids(searchProducts(products, labels: {ProductLabel.organic, ProductLabel.local})), [3]);
   });
 
   test('the category narrows the search', () {

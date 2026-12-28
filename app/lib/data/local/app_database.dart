@@ -1,7 +1,19 @@
+import 'package:coop_assistant/domain/model/product_label.dart';
 import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 
 part 'app_database.g.dart';
+
+/// Stores labels as their comma-separated names.
+class LabelsConverter extends TypeConverter<Set<ProductLabel>, String> {
+  const LabelsConverter();
+
+  @override
+  Set<ProductLabel> fromSql(String fromDb) => ProductLabel.parse(fromDb.split(','));
+
+  @override
+  String toSql(Set<ProductLabel> value) => value.map((label) => label.name).join(',');
+}
 
 /// Cache of the member's purchase lines, keyed by the server's line id.
 @DataClassName('PurchaseLineRow')
@@ -18,6 +30,7 @@ class PurchaseLines extends Table {
   TextColumn get orderRef => text().nullable()();
   TextColumn get buyer => text().nullable()();
   TextColumn get category => text().nullable()();
+  TextColumn get labels => text().map(const LabelsConverter()).nullable()();
 
   @override
   Set<Column<Object>> get primaryKey => {id};
@@ -50,6 +63,13 @@ class Products extends Table {
   TextColumn get uom => text()();
   RealColumn get priceIncl => real()();
   BoolColumn get hasImage => boolean().withDefault(const Constant(false))();
+  TextColumn get labels => text().map(const LabelsConverter()).withDefault(const Constant(''))();
+  RealColumn get weight => real().nullable()();
+  RealColumn get volume => real().nullable()();
+
+  /// Not served yet by the sync from scratch in progress, which drops it if it
+  /// never is.
+  BoolColumn get stale => boolean().withDefault(const Constant(false))();
 
   @override
   Set<Column<Object>> get primaryKey => {id};
@@ -90,7 +110,7 @@ class AppDatabase extends _$AppDatabase {
   );
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -112,6 +132,18 @@ class AppDatabase extends _$AppDatabase {
         await migrator.addColumn(purchaseLines, purchaseLines.category);
         // Again, for the category of the lines already stored.
         await (delete(syncCursors)..where((row) => row.feed.equals('purchases'))).go();
+      }
+      if (from < 6) {
+        await migrator.addColumn(purchaseLines, purchaseLines.labels);
+        // Created above with these columns when coming from the first version.
+        if (from >= 2) {
+          await migrator.addColumn(products, products.labels);
+          await migrator.addColumn(products, products.weight);
+          await migrator.addColumn(products, products.volume);
+          await migrator.addColumn(products, products.stale);
+        }
+        // Both feeds again, for the labels of what is already stored.
+        await delete(syncCursors).go();
       }
     },
   );

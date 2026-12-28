@@ -1,5 +1,6 @@
 package coop.assistant.server
 
+import coop.assistant.server.odoo.LabelNames
 import java.nio.file.Path
 import java.time.Duration
 
@@ -40,6 +41,8 @@ data class ServerConfig(
     val trustedProxies: Set<String> = LOOPBACK,
     /** Sends a code by email at each login; `null` issues the token on the password alone. */
     val smtp: SmtpConfig? = null,
+    /** Which Odoo product labels mean organic, and local. */
+    val labels: LabelNames = LabelNames(),
     val limits: Limits = Limits(),
 ) {
     companion object {
@@ -48,6 +51,14 @@ data class ServerConfig(
             fun required(name: String) =
                 env[name]?.takeIf { it.isNotBlank() }
                     ?: error("Environment variable $name is required")
+
+            fun names(name: String): Set<String>? =
+                env[name]
+                    ?.split(',')
+                    ?.map(String::trim)
+                    ?.filter(String::isNotEmpty)
+                    ?.toSet()
+            val defaultLabels = LabelNames()
             return ServerConfig(
                 odoo = DatabaseConfig(required("ODOO_DB_URL"), required("ODOO_DB_USER"), required("ODOO_DB_PASSWORD")),
                 store = DatabaseConfig(required("STORE_DB_URL"), required("STORE_DB_USER"), required("STORE_DB_PASSWORD")),
@@ -55,13 +66,12 @@ data class ServerConfig(
                 port = env["SERVER_PORT"]?.toInt() ?: 8080,
                 filestoreDir = env["ODOO_FILESTORE_DIR"]?.takeIf { it.isNotBlank() }?.let(Path::of),
                 imageCacheDir = env["IMAGE_CACHE_DIR"]?.takeIf { it.isNotBlank() }?.let(Path::of),
-                trustedProxies =
-                    env["TRUSTED_PROXIES"]
-                        ?.split(',')
-                        ?.map(String::trim)
-                        ?.filter(String::isNotEmpty)
-                        ?.toSet()
-                        ?: LOOPBACK,
+                trustedProxies = names("TRUSTED_PROXIES") ?: LOOPBACK,
+                labels =
+                    LabelNames(
+                        organic = names("ORGANIC_LABELS") ?: defaultLabels.organic,
+                        local = names("LOCAL_LABELS") ?: defaultLabels.local,
+                    ),
                 smtp =
                     env["SMTP_HOST"]?.takeIf { it.isNotBlank() }?.let { host ->
                         val user = required("SMTP_USER")

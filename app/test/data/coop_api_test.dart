@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:coop_assistant/data/network/coop_api.dart';
 import 'package:coop_assistant/domain/model/coop_server.dart';
+import 'package:coop_assistant/domain/model/product_label.dart';
 import 'package:coop_assistant/domain/shifts/member_shifts.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -318,6 +319,9 @@ void main() {
             'price_incl': 4.9,
             'has_image': true,
             'active': true,
+            'labels': ['organic', 'fair_trade'],
+            'weight': 0.25,
+            'volume': null,
           },
           {
             'id': 3,
@@ -342,6 +346,8 @@ void main() {
     final product = page.products.single;
     expect((product.id, product.name, product.barcode, product.category), (2, 'Café moulu 250g', '376', 'Épicerie'));
     expect((product.uom, product.priceIncl, product.hasImage), ('Units', 4.9, true));
+    expect(product.labels, {ProductLabel.organic}, reason: 'a label the app does not know is ignored');
+    expect((product.weight, product.volume), (0.25, null));
     expect(page.removedIds, [3]);
     expect((page.nextCursor, page.hasMore), ('next', false));
   });

@@ -4,6 +4,7 @@ import 'package:coop_assistant/data/repositories/product_repository.dart';
 import 'package:coop_assistant/data/repositories/purchase_repository.dart';
 import 'package:coop_assistant/domain/model/coop_server.dart';
 import 'package:coop_assistant/domain/model/product.dart';
+import 'package:coop_assistant/domain/model/product_label.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -97,6 +98,54 @@ void main() {
     expect(await prices(1), [(DateTime(2026, 11, 1, 9), 4.5), (DateTime(2026, 11, 15, 9), 4.9)]);
   });
 
+  test('labels, weight and volume are kept', () async {
+    const milk = Product(
+      id: 1,
+      name: 'Lait',
+      category: 'Frais',
+      uom: 'Units',
+      priceIncl: 1.25,
+      labels: {ProductLabel.organic, ProductLabel.local},
+      weight: 1.03,
+      volume: 1,
+    );
+    answer(null, products: [milk, _product(2, 'Café')], next: 'c1');
+    await repository.sync(_session);
+
+    final [coffee, stored] = await repository.watchProducts().first;
+    expect(stored.labels, milk.labels);
+    expect((stored.weight, stored.volume), (1.03, 1.0));
+    expect(coffee.labels, isEmpty);
+    expect((coffee.weight, coffee.volume), (null, null));
+  });
+
+  test('a sync from scratch drops the products it no longer lists', () async {
+    answer(null, products: [_product(1, 'Café'), _product(2, 'Pâtes')], next: 'c1');
+    await repository.sync(_session);
+    await db.delete(db.syncCursors).go();
+    answer(null, products: [_product(1, 'Café')], next: 'c2', more: true);
+    answer('c2', products: [_product(3, 'Thé')], next: 'c3');
+
+    await repository.sync(_session);
+
+    expect((await repository.watchProducts().first).map((product) => product.id), [1, 3]);
+  });
+
+  test('a sync from scratch that was interrupted still drops them once resumed', () async {
+    answer(null, products: [_product(1, 'Café'), _product(2, 'Pâtes')], next: 'c1');
+    await repository.sync(_session);
+    await db.delete(db.syncCursors).go();
+    answer(null, products: [_product(1, 'Café')], next: 'c2', more: true);
+    when(() => api.products(_session, cursor: 'c2')).thenThrow(const CoopApiException(CoopApiException.network));
+    await expectLater(repository.sync(_session), throwsA(isA<CoopApiException>()));
+    expect((await repository.watchProducts().first).map((product) => product.id), [1, 2]);
+
+    answer('c2', products: [_product(3, 'Thé')], next: 'c3');
+    await repository.sync(_session);
+
+    expect((await repository.watchProducts().first).map((product) => product.id), [1, 3]);
+  });
+
   test('clear drops the catalogue and its cursor, not the purchases cursor', () async {
     answer(null, products: [_product(1, 'Café')], next: 'c1');
     await repository.sync(_session);
@@ -141,5 +190,33 @@ void main() {
     expect(await upgradedRepository.watchProducts().first, hasLength(1));
     // Version 4 fetches the purchases again (they gained fields): only the catalogue's cursor is left.
     expect((await upgraded.select(upgraded.syncCursors).get()).map((row) => row.feed), ['products']);
+  });
+
+  test('version 6 keeps the catalogue and fetches both feeds again for the labels', () async {
+    final file = NativeDatabase.memory(
+      setup: (raw) => raw
+        ..execute('CREATE TABLE sync_cursors (feed TEXT NOT NULL PRIMARY KEY, cursor TEXT NOT NULL)')
+        ..execute(
+          'CREATE TABLE purchase_lines (id INTEGER NOT NULL PRIMARY KEY, order_id INTEGER NOT NULL, '
+          'date INTEGER NOT NULL, product_id INTEGER NOT NULL, product_name TEXT NOT NULL, barcode TEXT, '
+          'uom TEXT NOT NULL, qty REAL NOT NULL, total_incl REAL NOT NULL, order_ref TEXT, buyer TEXT, category TEXT)',
+        )
+        ..execute(
+          'CREATE TABLE products (id INTEGER NOT NULL PRIMARY KEY, name TEXT NOT NULL, barcode TEXT, '
+          'category TEXT NOT NULL, uom TEXT NOT NULL, price_incl REAL NOT NULL, has_image INTEGER NOT NULL DEFAULT 0)',
+        )
+        ..execute("INSERT INTO products VALUES (1, 'Café', NULL, 'Épicerie', 'Units', 4.5, 0)")
+        ..execute("INSERT INTO purchase_lines VALUES (1, 1, 0, 1, 'Café', NULL, 'Units', 1, 4.5, NULL, NULL, NULL)")
+        ..execute("INSERT INTO sync_cursors VALUES ('purchases', 'p1'), ('products', 'c1')")
+        ..execute('PRAGMA user_version = 5'),
+    );
+    final upgraded = AppDatabase(file);
+    addTearDown(upgraded.close);
+
+    final product = (await ProductRepository(upgraded, api).watchProducts().first).single;
+    expect((product.name, product.weight), ('Café', null));
+    expect(product.labels, isEmpty);
+    expect((await PurchaseRepository(upgraded, api).watchLines().first).single.labels, isNull);
+    expect(await upgraded.select(upgraded.syncCursors).get(), isEmpty);
   });
 }

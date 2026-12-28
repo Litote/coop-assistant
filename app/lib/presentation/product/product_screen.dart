@@ -1,5 +1,7 @@
 import 'package:coop_assistant/domain/prices/price_history.dart';
+import 'package:coop_assistant/domain/prices/reference_price.dart';
 import 'package:coop_assistant/domain/shopping/shopping_list.dart';
+import 'package:coop_assistant/presentation/common/label_badges.dart';
 import 'package:coop_assistant/presentation/common/messages.dart';
 import 'package:coop_assistant/presentation/common/product_image.dart';
 import 'package:coop_assistant/presentation/product/price_chart.dart';
@@ -104,6 +106,9 @@ class ProductScreen extends StatelessWidget {
               const SizedBox(height: 4),
               if (product != null) ...[
                 Text(unitPriceLabel(product.priceIncl, product.uom), style: theme.textTheme.headlineSmall),
+                if (referencePrice(product) case final reference?) Text(referencePriceLabel(reference), style: muted),
+                if (product.labels.isNotEmpty)
+                  Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: LabelBadges(product.labels)),
                 Text(product.category, style: muted),
                 if (product.barcode case final barcode?) Text('Code-barres $barcode', style: muted),
               ] else

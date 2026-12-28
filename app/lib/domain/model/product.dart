@@ -1,3 +1,5 @@
+import 'package:coop_assistant/domain/model/product_label.dart';
+
 /// Where what has no known category goes, such as a product no longer in the catalogue.
 const otherCategory = 'Autres';
 
@@ -11,6 +13,9 @@ class Product {
     required this.priceIncl,
     this.barcode,
     this.hasImage = false,
+    this.labels = const {},
+    this.weight,
+    this.volume,
   });
 
   final int id;
@@ -26,6 +31,15 @@ class Product {
 
   /// Whether the cooperative published a picture of the product.
   final bool hasImage;
+
+  /// Empty from an older server.
+  final Set<ProductLabel> labels;
+
+  /// Of one unit, in kilograms; `null` when unknown.
+  final double? weight;
+
+  /// Of one unit, in litres; `null` when unknown.
+  final double? volume;
 }
 
 /// A catalogue price observed by this device during a sync.

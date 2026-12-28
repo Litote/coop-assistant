@@ -18,11 +18,19 @@ PRODUCT_PAGE_SIZE = 500
 PAID_STATES = ("paid", "done", "invoiced")
 MAX_DEVICE_NAME = 60
 PRODUCT_MODEL = "product.product"
+TEMPLATE_MODEL = "product.template"
 # A record written by a transaction still open when a sync runs carries a write
 # date older than the cursor that sync hands out, and would never be served.
 # Final cursors therefore never point closer to "now" than this margin: recent
 # changes are served again on the next sync (clients upsert by id).
 CURSOR_SAFETY_MARGIN = timedelta(minutes=5)
+# API label -> system parameter naming its product tags (comma separated), and the default names.
+LABEL_TAGS = {
+    "organic": ("coop_shopping_api.organic_tags", "Bio,Organic"),
+    "local": ("coop_shopping_api.local_tags", "Local"),
+}
+# How far from the entered value the rounding of a weight or volume may be, at worst.
+MAX_SIZE_ERROR = 0.02
 
 
 def _route(path, methods, auth="coop_app"):
@@ -77,11 +85,58 @@ def _decode_cursor(cursor):
         return None
 
 
-def _purchase_scope():
-    """What a purchase cursor is computed for: the history window. A cursor
-    computed for another window starts over, or the older tickets a wider
-    window brings would never be served."""
-    return f"m{PURCHASE_HISTORY_MONTHS}"
+def _label_tags():
+    """The product tags served as labels: ``{tag id: label}``."""
+    params = request.env["ir.config_parameter"].sudo()
+    names = {
+        label: {name.strip().lower() for name in params.get_param(parameter, default).split(",") if name.strip()}
+        for label, (parameter, default) in LABEL_TAGS.items()
+    }
+    # Tag names are translated: matched in every language, so that the labels do
+    # not depend on the member's.
+    languages = [code for code, _name in request.env["res.lang"].get_installed()]
+    label_tags = {}
+    for tag in request.env["product.tag"].sudo().search([], order="id"):
+        tag_names = {tag.with_context(lang=language).name.strip().lower() for language in languages}
+        label = next((label for label in LABEL_TAGS if names[label] & tag_names), None)
+        if label:
+            label_tags[tag.id] = label
+    return label_tags
+
+
+def _labels_of(product, label_tags):
+    found = {label_tags[tag.id] for tag in product.all_product_tag_ids if tag.id in label_tags}
+    return [label for label in LABEL_TAGS if label in found]
+
+
+def _label_scope(label_tags):
+    """What the labels served were computed for: a cursor computed for other
+    labels starts over, or the products already synced would keep theirs."""
+    return "l" + ",".join(f"{tag_id}:{label}" for tag_id, label in label_tags.items())
+
+
+def _size_digits():
+    """Decimals Odoo keeps of the weights and of the volumes."""
+    precision = request.env["decimal.precision"]
+    return precision.precision_get("Stock Weight"), precision.precision_get("Volume")
+
+
+def _product_scope(label_tags):
+    """What a catalogue cursor is computed for: the labels, and the precision that
+    decides which weights and volumes are served."""
+    return "{}d{}.{}".format(_label_scope(label_tags), *_size_digits())
+
+
+def _precise(size, digits):
+    """Whether ``size``, rounded to ``digits`` decimals, is close enough to what was entered."""
+    return 0.5 * 10**-digits <= MAX_SIZE_ERROR * size + 1e-9
+
+
+def _purchase_scope(label_tags):
+    """What a purchase cursor is computed for: the history window and the
+    labels. A cursor computed for another window starts over, or the older
+    tickets a wider window brings would never be served."""
+    return f"m{PURCHASE_HISTORY_MONTHS}{_label_scope(label_tags)}"
 
 
 def _settled(key):
@@ -178,7 +233,8 @@ class CoopShoppingApi(http.Controller):
         decoded = _decode_cursor(cursor) if cursor else (_START, None, None)
         if decoded is None:
             return _invalid_cursor()
-        scope = _purchase_scope()
+        label_tags = _label_tags()
+        scope = _purchase_scope(label_tags)
         after = decoded[0] if decoded[2] == scope else _START
         partners = user._coop_app_purchase_partners()
         # Orders are keyed on (write_date, id): an order paid or closed after the
@@ -230,6 +286,7 @@ class CoopShoppingApi(http.Controller):
                 "total_incl": line.price_subtotal_incl,
                 # As in the catalogue, so a product no longer sold keeps its own.
                 "category": line.product_id.pos_categ_ids[:1].name or line.product_id.categ_id.name,
+                "labels": _labels_of(line.product_id, label_tags),
             }
             for order in orders
             for line in order.lines
@@ -247,10 +304,16 @@ class CoopShoppingApi(http.Controller):
         decoded = _decode_cursor(cursor) if cursor else (_START, request.env.cr.now(), "")
         if decoded is None:
             return _invalid_cursor()
-        after, bootstrap_start, _scope = decoded
+        after, bootstrap_start, received_scope = decoded
+        label_tags = _label_tags()
+        scope = _product_scope(label_tags)
+        if cursor and received_scope != scope:
+            # Everything again, products out of the catalogue included since the
+            # app may still hold them.
+            after, bootstrap_start = _START, None
         company = request.env.company
         request.env[PRODUCT_MODEL].flush_model()
-        request.env["product.template"].flush_model()
+        request.env[TEMPLATE_MODEL].flush_model()
         # Keyed on the latest of the variant's and the template's write date: the
         # name and the price live on the template. A first sync (all its pages)
         # lists the catalogue only; afterwards, products that left the catalogue
@@ -273,12 +336,12 @@ class CoopShoppingApi(http.Controller):
         rows = rows[:PRODUCT_PAGE_SIZE]
         last = (rows[-1][1], rows[-1][0]) if rows else after
         if has_more:
-            next_cursor = _encode_cursor(last, bootstrap_start)
+            next_cursor = _encode_cursor(last, bootstrap_start, scope)
         elif bootstrap_start:
             # First sync complete: from now on, serve what changed since it began.
-            next_cursor = _encode_cursor((bootstrap_start - CURSOR_SAFETY_MARGIN, 0))
+            next_cursor = _encode_cursor((bootstrap_start - CURSOR_SAFETY_MARGIN, 0), scope=scope)
         else:
-            next_cursor = _encode_cursor(_settled(last)) if rows else cursor
+            next_cursor = _encode_cursor(_settled(last) if rows else after, scope=scope)
         in_catalogue = {product_id: active for product_id, _changed, active in rows}
         # Explicit sudo: a portal member cannot read unpublished products. Only
         # the whitelisted fields below leave (never the cost or the suppliers).
@@ -301,6 +364,8 @@ class CoopShoppingApi(http.Controller):
                         "price_incl": self._price_incl(product, company),
                         "has_image": product.id in with_image,
                         "active": in_catalogue[product.id],
+                        "labels": _labels_of(product, label_tags),
+                        **self._weight_and_volume(product),
                     }
                     for product in products
                 ],
@@ -335,7 +400,26 @@ class CoopShoppingApi(http.Controller):
         return {
             product.id
             for product in products
-            if (PRODUCT_MODEL, product.id) in pictured or ("product.template", product.product_tmpl_id.id) in pictured
+            if (PRODUCT_MODEL, product.id) in pictured or (TEMPLATE_MODEL, product.product_tmpl_id.id) in pictured
+        }
+
+    @staticmethod
+    def _weight_and_volume(product):
+        """Of one unit, in kilograms and in litres; ``None`` when not filled in or too rounded.
+
+        Odoo holds them in the units chosen in its settings (kg or lb, m³ or ft³).
+        """
+        template = request.env[TEMPLATE_MODEL].sudo()
+        weight = template._get_weight_uom_id_from_ir_config_parameter()._compute_quantity(
+            product.weight, request.env.ref("uom.product_uom_kgm").sudo(), round=False
+        )
+        volume = template._get_volume_uom_id_from_ir_config_parameter()._compute_quantity(
+            product.volume, request.env.ref("uom.product_uom_litre").sudo(), round=False
+        )
+        weight_digits, volume_digits = _size_digits()
+        return {
+            "weight": round(weight, 6) or None if _precise(product.weight, weight_digits) else None,
+            "volume": round(volume, 6) or None if _precise(product.volume, volume_digits) else None,
         }
 
     @staticmethod

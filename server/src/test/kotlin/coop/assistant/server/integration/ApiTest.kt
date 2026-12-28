@@ -8,6 +8,7 @@ import coop.assistant.server.coopApi
 import coop.assistant.server.dataSource
 import coop.assistant.server.mail.MailException
 import coop.assistant.server.mail.Mailer
+import coop.assistant.server.odoo.LabelNames
 import coop.assistant.server.odoo.OdooDatabase
 import coop.assistant.server.store.AppStore
 import io.ktor.client.HttpClient
@@ -921,6 +922,96 @@ class ApiTest {
                 }
             }
         }
+
+    private fun JsonObject.labels(): List<String?> = getValue("labels").jsonArray.map { it.text }
+
+    @Test
+    fun `products carry their labels, their weight in kilograms and their volume in litres`() =
+        api {
+            val token = client.token("alice@example.org")
+            val products = client.sync("/products", token, "products").first.associateBy { it["barcode"]!!.text }
+            val coffee = products.getValue("3760000000017")
+            assertEquals(listOf<String?>("organic"), coffee.labels(), "the shop's own logo is not served")
+            assertEquals(0.25, coffee["weight"]!!.jsonPrimitive.double)
+            assertEquals(JsonNull, coffee["volume"])
+            val milk = products.getValue("3760000000031")
+            assertEquals(listOf<String?>("organic", "local"), milk.labels(), "an archived label stays on its products")
+            assertEquals(1.0, milk["volume"]!!.jsonPrimitive.double)
+            assertEquals(JsonNull, milk["weight"])
+            // Filled in as 500 g in Odoo.
+            assertEquals(0.5, products.getValue("3760000000154")["weight"]!!.jsonPrimitive.double)
+            assertEquals(emptyList(), products.getValue("3760000000147").labels())
+        }
+
+    @Test
+    fun `purchase lines carry the labels of their product`() =
+        api {
+            val token = client.token("alice@example.org")
+            client.consent(token)
+            val lines = client.sync("/purchases", token, "lines").first.associateBy { it["product_name"]!!.text }
+            assertEquals(listOf<String?>("organic", "local"), lines.getValue("Lait demi-écrémé 1L").labels())
+            assertEquals(emptyList(), lines.getValue("Carottes").labels())
+        }
+
+    @Test
+    fun `cursors computed for other labels start over`() {
+        val renamed = services(config().copy(labels = LabelNames(organic = setOf("chaudronlogo"))))
+        var token = ""
+        var products: String? = null
+        var purchases: String? = null
+        testApplication {
+            application { coopApi(renamed) }
+            token = client.token("alice@example.org")
+            client.consent(token)
+            val (catalogue, last) = client.sync("/products", token, "products")
+            assertEquals(listOf<String?>("organic"), catalogue.single { it["barcode"]!!.text == "3760000000147" }.labels())
+            products = last
+            purchases = client.sync("/purchases", token, "lines").second
+        }
+        api {
+            val (catalogue, cursor) = client.sync("/products", token, "products", products)
+            val soap = catalogue.single { it["barcode"]!!.text == "3760000000147" }
+            assertEquals(emptyList(), soap.labels())
+            // The app may still hold a product withdrawn in the meantime.
+            assertFalse(catalogue.single { it["barcode"]!!.text == "3760000000178" }["active"]!!.jsonPrimitive.boolean)
+            assertEquals(emptyList(), client.sync("/products", token, "products", cursor).first)
+            assertEquals(9, client.sync("/purchases", token, "lines", purchases).first.size)
+        }
+    }
+
+    @Test
+    fun `without the right to read the labels, the rest is still served`() =
+        try {
+            fixture.odooConnection().use { it.createStatement().execute("ALTER TABLE product_label RENAME TO product_label_away") }
+            api {
+                val token = client.token("alice@example.org")
+                client.consent(token)
+                val (products, _) = client.sync("/products", token, "products")
+                assertTrue(products.isNotEmpty() && products.all { it.labels().isEmpty() })
+                assertEquals(9, client.sync("/purchases", token, "lines").first.size)
+            }
+        } finally {
+            fixture.odooConnection().use { it.createStatement().execute("ALTER TABLE product_label_away RENAME TO product_label") }
+        }
+
+    @Test
+    fun `without the module that gives their units, weights and volumes are left out`() {
+        fun rename(
+            from: String,
+            to: String,
+        ) = fixture.odooConnection().use {
+            it.createStatement().execute("ALTER TABLE product_template RENAME COLUMN $from TO $to")
+        }
+        rename("volume_uom_id", "volume_uom_id_away")
+        try {
+            api {
+                val (products, _) = client.sync("/products", client.token("alice@example.org"), "products")
+                assertTrue(products.isNotEmpty() && products.all { it["weight"] == JsonNull && it["volume"] == JsonNull })
+            }
+        } finally {
+            rename("volume_uom_id_away", "volume_uom_id")
+        }
+    }
 
     @Test
     fun `an invalid product cursor is refused`() =

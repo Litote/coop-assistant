@@ -1,5 +1,6 @@
 import 'package:coop_assistant/domain/model/coop_server.dart';
 import 'package:coop_assistant/domain/model/product.dart';
+import 'package:coop_assistant/domain/model/product_label.dart';
 import 'package:coop_assistant/domain/model/purchase_line.dart';
 import 'package:coop_assistant/domain/orders/month_stats.dart';
 import 'package:coop_assistant/domain/shifts/member_shifts.dart';
@@ -230,6 +231,10 @@ class CoopApi {
               priceIncl: (json['price_incl'] as num).toDouble(),
               // Absent on a module older than the pictures.
               hasImage: json['has_image'] as bool? ?? false,
+              // Absent on a module older than the labels.
+              labels: ProductLabel.parse(json['labels'] as List<dynamic>? ?? const []),
+              weight: (json['weight'] as num?)?.toDouble(),
+              volume: (json['volume'] as num?)?.toDouble(),
             ),
       ],
       removedIds: [
@@ -285,6 +290,10 @@ class CoopApi {
     orderRef: json['order_ref'] as String?,
     buyer: json['buyer'] as String?,
     category: json['category'] as String?,
+    labels: switch (json['labels']) {
+      final List<dynamic> codes => ProductLabel.parse(codes),
+      _ => null,
+    },
   );
 }
 

@@ -8,7 +8,8 @@ cd "$(dirname "$0")"
 
 TABLES=(
   account_tax account_tax_filiation_rel ir_attachment ir_module_module ir_translation
-  pos_category pos_config pos_order pos_order_line product_category product_pricelist_item
+  pos_category pos_config pos_order pos_order_line product_category product_label product_label_product_rel
+  product_pricelist_item
   product_product product_taxes_rel product_template res_company res_currency res_partner
   res_users shift_registration shift_shift uom_uom fixture_meta fixture_expected_price
 )

@@ -40,3 +40,25 @@ class ShiftRegistration(models.Model):
     state = fields.Char()
     exchange_state = fields.Char()
     is_technical = fields.Boolean()
+
+
+class ProductLabel(models.Model):
+    """As in coop_default_pricetag."""
+
+    _name = "product.label"
+    _description = "Product label"
+
+    name = fields.Char(required=True)
+    code = fields.Char(required=True)
+    active = fields.Boolean(default=True)
+
+
+class ProductTemplate(models.Model):
+    _inherit = "product.template"
+
+    label_ids = fields.Many2many("product.label", "product_label_product_rel", "product_template_id", "product_label_id")
+    # Added by product_logistics_uom, which also makes ``volume`` a decimal.
+    volume = fields.Float(digits=(16, 3), compute=False, inverse=False, store=True)
+    weight = fields.Float(digits=(16, 3), compute=False, inverse=False, store=True)
+    volume_uom_id = fields.Many2one("uom.uom")
+    weight_uom_id = fields.Many2one("uom.uom", compute=False, store=True)

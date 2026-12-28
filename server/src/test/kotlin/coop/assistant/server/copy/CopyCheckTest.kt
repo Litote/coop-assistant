@@ -3,9 +3,11 @@ package coop.assistant.server.copy
 import coop.assistant.server.DatabaseConfig
 import coop.assistant.server.Limits
 import coop.assistant.server.api.CatalogueService
+import coop.assistant.server.api.ProductBody
 import coop.assistant.server.auth.Member
 import coop.assistant.server.dataSource
 import coop.assistant.server.db.query
+import coop.assistant.server.odoo.LabelNames
 import coop.assistant.server.odoo.OdooDatabase
 import coop.assistant.server.odoo.Partner
 import kotlinx.coroutines.runBlocking
@@ -44,16 +46,23 @@ class CopyCheckTest {
             odoo.ensureAvailable()
             val reader =
                 Member(0, ByteArray(0), Partner(0, "check", null, "fr_FR", null, isMember = true, isAssociated = false, parentId = null))
-            val catalogue = CatalogueService(odoo, clock, Limits())
+            val catalogue = CatalogueService(odoo, clock, Limits(), LabelNames())
             val computed = mutableMapOf<Int, Double>()
+            val products = mutableListOf<ProductBody>()
             var cursor: String? = null
             val started = System.nanoTime()
             do {
                 val page = catalogue.products(reader, cursor)
                 page.products.forEach { computed[it.id] = it.priceIncl }
+                products += page.products
                 cursor = page.nextCursor
             } while (page.hasMore)
             println("Catalogue: ${computed.size} products, first sync in ${(System.nanoTime() - started) / 1_000_000} ms")
+
+            println(
+                "  labels: ${products.flatMap { it.labels }.groupingBy { it }.eachCount()}, " +
+                    "with a weight: ${products.count { it.weight != null }}, with a volume: ${products.count { it.volume != null }}",
+            )
 
             // Each product's latest sale without discount: the till's total for that quantity,
             // to be compared with the server's unit price × quantity rounded to the cent.
