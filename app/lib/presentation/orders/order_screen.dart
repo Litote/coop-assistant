@@ -19,10 +19,10 @@ class OrderScreen extends StatelessWidget {
     builder: (context, state) {
       final order = state.order;
       return Scaffold(
-        appBar: AppBar(title: Text(order == null ? 'Commande' : 'Commande du ${dayLabel(order.date.toLocal())}')),
+        appBar: AppBar(title: Text(order == null ? 'Visite' : 'Visite du ${dayLabel(order.date.toLocal())}')),
         body: switch ((state.loaded, order)) {
           (false, _) => const SizedBox.shrink(),
-          (true, null) => const Center(child: Text("Cette commande n'est plus disponible.")),
+          (true, null) => const Center(child: Text("Cette visite n'est plus disponible.")),
           (true, final Order order) => Align(
             alignment: Alignment.topCenter,
             child: ConstrainedBox(

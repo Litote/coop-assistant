@@ -18,7 +18,7 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  static const _titles = ['Commandes', 'Ma liste', 'À racheter', 'Catalogue'];
+  static const _titles = ['Visites', 'Ma liste', 'À racheter', 'Catalogue'];
   var _tab = 0;
 
   @override
@@ -51,7 +51,7 @@ class _HomeScreenState extends State<HomeScreen> {
       selectedIndex: _tab,
       onDestinationSelected: (tab) => setState(() => _tab = tab),
       destinations: [
-        const NavigationDestination(icon: Icon(Icons.receipt_long_outlined), label: 'Commandes'),
+        const NavigationDestination(icon: Icon(Icons.receipt_long_outlined), label: 'Visites'),
         NavigationDestination(
           // How many lines are still to buy.
           icon: BlocBuilder<ShoppingListCubit, ShoppingListView>(

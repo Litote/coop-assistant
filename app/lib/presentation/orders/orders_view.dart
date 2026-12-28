@@ -43,7 +43,7 @@ class OrdersView extends StatelessWidget {
       return const Center(
         child: Padding(
           padding: EdgeInsets.all(24),
-          child: Text('Aucune commande pour l\'instant.', textAlign: TextAlign.center),
+          child: Text('Aucune visite pour l\'instant.', textAlign: TextAlign.center),
         ),
       );
     }
