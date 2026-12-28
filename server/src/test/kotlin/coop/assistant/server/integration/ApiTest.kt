@@ -87,6 +87,7 @@ class ApiTest {
     private val services by lazy { services() }
 
     private companion object {
+        val ODOO_DATETIME = Regex("""\d{4}-\d\d-\d\d \d\d:\d\d:\d\d""")
         val odooPool by lazy { dataSource(OdooFixture.odoo, "odoo", readOnly = true) }
         val notOdooPool by lazy { dataSource(OdooFixture.notOdoo, "not-odoo", readOnly = true) }
         val store by lazy { AppStore(dataSource(OdooFixture.store, "store", readOnly = false)).also(AppStore::migrate) }
@@ -183,7 +184,7 @@ class ApiTest {
             assertEquals("/coop_app/v1", body["api_base"]!!.text)
             assertEquals("test", body["module_version"]!!.text)
             assertEquals("abc1234", body["server_commit"]!!.text)
-            assertEquals(listOf("purchases", "products", "ranking"), body["features"]!!.jsonArray.map { it.text })
+            assertEquals(listOf("purchases", "products", "ranking", "shifts"), body["features"]!!.jsonArray.map { it.text })
         }
 
     @Test
@@ -455,7 +456,7 @@ class ApiTest {
     @Test
     fun `every other route needs a valid token`() =
         api {
-            for (path in listOf("/me", "/purchases", "/products", "/products/1/image")) {
+            for (path in listOf("/me", "/me/shifts", "/purchases", "/products", "/products/1/image")) {
                 for (token in listOf(null, "not-a-token")) {
                     val response = client.call(path, token)
                     assertEquals(HttpStatusCode.Unauthorized, response.status, path)
@@ -518,6 +519,187 @@ class ApiTest {
             assertEquals("INVALID_PAYLOAD", invalid.errorCode())
         }
 
+    // --- shifts --------------------------------------------------------------
+
+    @Test
+    fun `the shifts are the ones the member is still expected at, soonest first`() =
+        api {
+            val body = client.call("/me/shifts", client.token("alice@example.org")).json()
+            assertEquals(setOf("updated_at", "status", "status_until", "points", "shifts"), body.keys)
+            val shifts = body["shifts"]!!.jsonArray.map { it.jsonObject }
+            // The one under way, the one offered for exchange and the next one: not the past, cancelled,
+            // replaced ones, nor the one a leave covers.
+            assertEquals(listOf("BLun-now", "CLun-offered", "DLun-next"), shifts.map { it["name"]!!.text })
+            assertEquals(listOf(false, true, false), shifts.map { it["exchange_pending"]!!.jsonPrimitive.boolean })
+            for (shift in shifts) {
+                assertEquals(setOf("id", "name", "start", "end", "exchange_pending"), shift.keys)
+                assertTrue(ODOO_DATETIME.matches(shift["start"]!!.text!!))
+                assertTrue(shift["start"]!!.text!! < shift["end"]!!.text!!)
+            }
+        }
+
+    @Test
+    fun `the shifts come with the points, the status and the age of the copy`() =
+        api {
+            val body = client.call("/me/shifts", client.token("alice@example.org")).json()
+            assertEquals("alert", body["status"]!!.text)
+            assertEquals(
+                fixture.generatedAt
+                    .toLocalDate()
+                    .plusDays(20)
+                    .toString(),
+                body["status_until"]!!.text,
+            )
+            val points = body["points"]!!.jsonObject
+            assertEquals(-1.0, points["team"]!!.jsonPrimitive.double)
+            assertEquals(2.0, points["advance"]!!.jsonPrimitive.double)
+            assertTrue(ODOO_DATETIME.matches(body["updated_at"]!!.text!!))
+        }
+
+    @Test
+    fun `a member of the flying team on leave gets their own shifts, and no word of the leave`() =
+        api {
+            val response = client.call("/me/shifts", client.token("bob@example.org"))
+            val body = response.json()
+            assertEquals(listOf("BSam-extra"), body["shifts"]!!.jsonArray.map { it.jsonObject["name"]!!.text })
+            assertEquals("no_shift_due", body["status"]!!.text)
+            assertNull(body["status_until"]!!.text)
+            assertNull(body["points"]!!.jsonObject["team"]!!.text)
+            assertEquals(
+                3.0,
+                body["points"]!!
+                    .jsonObject["advance"]!!
+                    .jsonPrimitive.double,
+            )
+            assertFalse("vacation" in response.bodyAsText())
+        }
+
+    @Test
+    fun `an associated person does not get the cooperator's shifts`() =
+        api {
+            val body = client.call("/me/shifts", client.token("arthur@example.org")).json()
+            assertEquals(0, body["shifts"]!!.jsonArray.size)
+            assertNull(body["status"]!!.text)
+            assertEquals(JsonNull, body["points"])
+        }
+
+    @Test
+    fun `who has no team gets no points, whatever Odoo computes for them`() =
+        api {
+            // As in a real database: an associated person has a team type, a status and counters.
+            withOdooChange(
+                "UPDATE res_partner SET shift_type = 'standard', cooperative_state = 'up_to_date' WHERE name = 'Arthur'",
+                "UPDATE res_partner SET shift_type = NULL, cooperative_state = NULL WHERE name = 'Arthur'",
+            ) {
+                val body = client.call("/me/shifts", client.token("arthur@example.org")).json()
+                assertEquals("up_to_date", body["status"]!!.text)
+                assertEquals(JsonNull, body["points"])
+            }
+            withOdooChange(
+                "UPDATE res_partner SET cooperative_state = 'not_concerned' WHERE name = 'Alice'",
+                "UPDATE res_partner SET cooperative_state = 'alert' WHERE name = 'Alice'",
+            ) {
+                assertEquals(JsonNull, client.call("/me/shifts", client.token("alice@example.org")).json()["points"])
+            }
+        }
+
+    @Test
+    fun `the age of the copy is read again only after a while`() =
+        api {
+            val moving = MovableClock(clock.instant())
+            val odoo = odooDatabase(moving)
+            val first = assertNotNull(odoo.lastChange())
+            val table = "UPDATE shift_registration SET write_date = write_date"
+            withOdooChange("$table + interval '400 days'", "$table - interval '400 days'") {
+                assertEquals(first, odoo.lastChange())
+                moving.now += Duration.ofMinutes(11)
+                assertTrue(assertNotNull(odoo.lastChange()) > first)
+            }
+        }
+
+    @Test
+    fun `a column missing from the copy only turns the shifts off`() =
+        api {
+            val grants = Files.readString(Path.of("deploy/grant-readonly.sql"))
+            for ((table, column) in listOf("shift_registration" to "exchange_state", "res_partner" to "date_delay_stop")) {
+                withOdooChange(
+                    "CREATE ROLE coop_app_reader LOGIN PASSWORD 'reader'; ALTER TABLE $table RENAME $column TO gone",
+                    "DROP OWNED BY coop_app_reader; DROP ROLE coop_app_reader; ALTER TABLE $table RENAME gone TO $column",
+                ) {
+                    // The nightly restore stops at the first error.
+                    fixture.odooConnection().use { it.createStatement().execute(grants) }
+                    dataSource(fixture.odoo.copy(user = "coop_app_reader", password = "reader"), "reader", readOnly = true).use {
+                        val odoo = OdooDatabase(it, clock)
+                        assertFalse(odoo.hasShifts(), column)
+                        assertNotNull(odoo.company())
+                    }
+                }
+            }
+        }
+
+    @Test
+    fun `the deployed grants are enough to serve the shifts, and without them the feature is off`() {
+        fixture.odooConnection().use { db ->
+            db.createStatement().execute("CREATE ROLE coop_app_reader LOGIN PASSWORD 'reader'")
+            db.createStatement().execute(Files.readString(Path.of("deploy/grant-readonly.sql")))
+        }
+        val reader = fixture.odoo.copy(user = "coop_app_reader", password = "reader")
+        try {
+            dataSource(reader, "reader", readOnly = true).use { pool ->
+                val services = Services(OdooDatabase(pool, clock), store, config(), clock, "test")
+                testApplication {
+                    application { coopApi(services) }
+                    val token = client.token("alice@example.org")
+                    assertEquals(
+                        3,
+                        client
+                            .call("/me/shifts", token)
+                            .json()["shifts"]!!
+                            .jsonArray.size,
+                    )
+
+                    // The server updated before the grants: everything else goes on.
+                    fixture.odooConnection().use { db ->
+                        db
+                            .createStatement()
+                            .execute("DROP OWNED BY coop_app_reader; " + grantsWithoutShifts())
+                    }
+                    val features =
+                        client
+                            .get("/.well-known/coop-app.json")
+                            .json()["features"]!!
+                            .jsonArray
+                            .map { it.text }
+                    assertEquals(listOf("purchases", "products", "ranking"), features)
+                    val refused = client.call("/me/shifts", token)
+                    assertEquals(HttpStatusCode.NotFound, refused.status)
+                    assertEquals("NOT_FOUND", refused.errorCode())
+                }
+            }
+        } finally {
+            fixture.odooConnection().use { db ->
+                db.createStatement().execute("DROP OWNED BY coop_app_reader; DROP ROLE coop_app_reader")
+            }
+        }
+    }
+
+    /** Runs [test] with the fixture changed by [change], put back by [undo]. */
+    private suspend fun withOdooChange(
+        change: String,
+        undo: String,
+        test: suspend () -> Unit,
+    ) {
+        fixture.odooConnection().use { it.createStatement().execute(change) }
+        try {
+            test()
+        } finally {
+            fixture.odooConnection().use { it.createStatement().execute(undo) }
+        }
+    }
+
+    /** The deployed grants as they were before the shifts. */
+    private fun grantsWithoutShifts(): String = Files.readString(Path.of("deploy/grant-readonly.sql")).substringBefore("DO $$")
+
     // --- purchases -----------------------------------------------------------
 
     @Test
@@ -548,7 +730,7 @@ class ApiTest {
             }
             assertTrue(lines.all { !it["category"]!!.text.isNullOrEmpty() })
             assertEquals(4.9, coffee["total_incl"]!!.jsonPrimitive.double)
-            assertTrue(Regex("""\d{4}-\d\d-\d\d \d\d:\d\d:\d\d""").matches(coffee["date"]!!.text!!))
+            assertTrue(ODOO_DATETIME.matches(coffee["date"]!!.text!!))
             val carrots = lines.first { it["product_name"]!!.text == "Carottes" }
             assertNull(carrots["barcode"]!!.text)
             assertEquals("kg", carrots["uom"]!!.text)

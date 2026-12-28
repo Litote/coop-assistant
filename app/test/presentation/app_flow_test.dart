@@ -10,11 +10,13 @@ import 'package:coop_assistant/domain/model/purchase_line.dart';
 import 'package:coop_assistant/domain/orders/month_stats.dart';
 import 'package:coop_assistant/domain/orders/year_profile.dart';
 import 'package:coop_assistant/domain/prices/price_history.dart';
+import 'package:coop_assistant/domain/shifts/member_shifts.dart';
 import 'package:coop_assistant/domain/shopping/shopping_list.dart';
 import 'package:coop_assistant/presentation/app.dart';
 import 'package:coop_assistant/presentation/common/messages.dart';
 import 'package:coop_assistant/presentation/product/price_chart.dart';
 import 'package:coop_assistant/presentation/session/session_cubit.dart';
+import 'package:coop_assistant/presentation/shifts/shifts_view.dart';
 import 'package:drift/drift.dart' show DatabaseConnection;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -523,6 +525,153 @@ void main() {
 
       expect(find.text("Activer l'historique d'achats"), findsWidgets);
       verifyNever(() => api.purchases(any(), cursor: any(named: 'cursor')));
+    });
+  });
+
+  group('shifts', () {
+    const withShifts = CoopServer(
+      name: 'Ma Coop',
+      baseUrl: 'https://coop.example',
+      apiBase: '/coop_app/v1',
+      features: ['purchases', 'shifts'],
+    );
+    final today = DateTime.now();
+    Shift shift(int id, int inDays, {bool exchangePending = false}) {
+      final start = DateTime(today.year, today.month, today.day + inDays, 14, 15);
+      return Shift(
+        id: id,
+        name: 'CLun-$id',
+        start: start,
+        end: start.add(const Duration(hours: 3)),
+        exchangePending: exchangePending,
+      );
+    }
+
+    setUp(() {
+      store
+        ..server = withShifts
+        ..token = 'tok';
+      when(() => api.me(any())).thenAnswer((_) async => _member(consent: false));
+    });
+
+    Future<void> openShiftsTab(WidgetTester tester) async {
+      await tester.tap(find.byIcon(Icons.event_available_outlined));
+      await settle(tester);
+    }
+
+    testWidgets('the tab gives the next shift, the status, the points and the age of the data', (tester) async {
+      when(() => api.shifts(any())).thenAnswer(
+        (_) async => MemberShifts(
+          // The first ended since the server answered.
+          shifts: [shift(1, -1), shift(2, 1, exchangePending: true), shift(3, 29)],
+          teamPoints: -1,
+          advancePoints: 2,
+          status: ShiftStatus.alert,
+          statusUntil: DateTime(2027, 1, 12),
+          updatedAt: DateTime(2026, 12, 1, 21, 54),
+        ),
+      );
+      await pumpApp(tester);
+      await openShiftsTab(tester);
+
+      expect(find.text('Mes créneaux'), findsOneWidget);
+      expect(find.text(shiftDayLabel(shift(2, 1).start)), findsOneWidget);
+      expect(find.text('de 14:15 à 17:15 · demain'), findsOneWidget);
+      expect(find.textContaining('votre présence reste attendue'), findsOneWidget);
+      expect(find.text('À rattraper avant le 12 janvier 2027.'), findsOneWidget);
+      expect(find.text('−1'), findsOneWidget);
+      expect(find.text('+2'), findsOneWidget);
+      expect(find.textContaining('CLun-1'), findsNothing);
+      await tester.drag(find.byType(ShiftsView), const Offset(0, -600));
+      await settle(tester);
+      expect(find.text('de 14:15 à 17:15 · CLun-3'), findsOneWidget);
+      expect(find.textContaining('Données du 1 décembre 2026 à 21:54'), findsOneWidget);
+      expect(find.textContaining('sur le site de la coopérative'), findsOneWidget);
+    });
+
+    testWidgets('a member of the flying team without a shift', (tester) async {
+      when(
+        () => api.shifts(any()),
+      ).thenAnswer((_) async => const MemberShifts(shifts: [], advancePoints: 3, status: ShiftStatus.upToDate));
+      await pumpApp(tester);
+      await openShiftsTab(tester);
+
+      expect(find.text('Aucun service prévu.'), findsOneWidget);
+      expect(find.text('Vous êtes à jour'), findsOneWidget);
+      expect(find.text("Compteur de l'équipe volante"), findsOneWidget);
+      expect(find.text('Compteur de votre équipe'), findsNothing);
+    });
+
+    testWidgets('a failure is explained, then retried', (tester) async {
+      when(() => api.shifts(any())).thenThrow(const CoopApiException(CoopApiException.network));
+      await pumpApp(tester);
+      await openShiftsTab(tester);
+      expect(find.textContaining('Connexion impossible'), findsWidgets);
+
+      when(() => api.shifts(any())).thenAnswer((_) async => const MemberShifts(shifts: [], advancePoints: 0));
+      await tap(tester, 'Réessayer');
+
+      expect(find.text('Aucun service prévu.'), findsOneWidget);
+    });
+
+    testWidgets('an answer that cannot be read is explained too', (tester) async {
+      when(() => api.shifts(any())).thenThrow(TypeError());
+      await pumpApp(tester);
+      await openShiftsTab(tester);
+
+      expect(find.textContaining('INVALID_RESPONSE'), findsOneWidget);
+      expect(find.text('Réessayer'), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+    });
+
+    testWidgets('who has no team sees no counter', (tester) async {
+      when(
+        () => api.shifts(any()),
+      ).thenAnswer((_) async => const MemberShifts(shifts: [], status: ShiftStatus.upToDate));
+      await pumpApp(tester);
+      await openShiftsTab(tester);
+
+      expect(find.text('Vous êtes à jour'), findsOneWidget);
+      expect(find.textContaining('Compteur'), findsNothing);
+      expect(find.text("Services d'avance"), findsNothing);
+    });
+
+    testWidgets('the shifts are read again when the tab opens and when the app comes back', (tester) async {
+      var next = shift(1, 1);
+      when(() => api.shifts(any())).thenAnswer((_) async => MemberShifts(shifts: [next]));
+      await pumpApp(tester);
+      next = shift(2, 2);
+      await openShiftsTab(tester);
+      expect(find.text('CLun-2'), findsOneWidget);
+
+      next = Shift(id: 3, name: 'CLun-3', start: today, end: today.add(const Duration(hours: 3)));
+      [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ].forEach(tester.binding.handleAppLifecycleStateChanged);
+      await settle(tester);
+
+      expect(find.text('CLun-3'), findsOneWidget);
+      expect(find.textContaining("aujourd'hui"), findsOneWidget);
+    });
+
+    testWidgets('a refused token sends back to the login', (tester) async {
+      when(() => api.shifts(any())).thenThrow(const CoopApiException(CoopApiException.unauthorized));
+      await pumpApp(tester);
+
+      expect(find.text('Se connecter'), findsOneWidget);
+    });
+
+    testWidgets('a server without the feature has no such tab', (tester) async {
+      store.server = _server;
+      await pumpApp(tester);
+
+      expect(find.text('Créneaux'), findsNothing);
+      verifyNever(() => api.shifts(any()));
     });
   });
 

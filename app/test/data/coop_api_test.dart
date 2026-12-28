@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:coop_assistant/data/network/coop_api.dart';
 import 'package:coop_assistant/domain/model/coop_server.dart';
+import 'package:coop_assistant/domain/shifts/member_shifts.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -240,6 +241,68 @@ void main() {
 
     expect(adapter.requests.single.uri.path, endsWith('/purchases/ranking'));
     expect((rank.month, rank.households, rank.amountRank, rank.ordersRank), (DateTime(2026, 11), 284, 42, 17));
+  });
+
+  test('the shifts are parsed with the points and the status', () async {
+    final (api, adapter) = _api(
+      (_) => _json({
+        'updated_at': '2026-12-01 20:54:39',
+        'status': 'alert',
+        'status_until': '2027-01-12',
+        'points': {'team': -1.0, 'advance': 2},
+        'shifts': [
+          {
+            'id': 12,
+            'name': 'CLun-14h15',
+            'start': '2026-12-28 13:15:00',
+            'end': '2026-12-28 16:15:00',
+            'exchange_pending': true,
+          },
+        ],
+      }),
+    );
+
+    final shifts = await api.shifts(_session);
+
+    expect(adapter.requests.single.uri.path, '/coop_app/v1/me/shifts');
+    expect(shifts.updatedAt, DateTime.utc(2026, 12, 1, 20, 54, 39));
+    expect((shifts.status, shifts.statusUntil), (ShiftStatus.alert, DateTime(2027, 1, 12)));
+    expect((shifts.teamPoints, shifts.advancePoints), (-1, 2));
+    final shift = shifts.shifts.single;
+    expect((shift.id, shift.name, shift.exchangePending), (12, 'CLun-14h15', true));
+    expect((shift.start, shift.end), (DateTime.utc(2026, 12, 28, 13, 15), DateTime.utc(2026, 12, 28, 16, 15)));
+  });
+
+  test('shifts without a team counter, and a status the app does not know, are accepted', () async {
+    final (api, _) = _api(
+      (_) => _json({
+        'updated_at': null,
+        'status': 'something_new',
+        'status_until': null,
+        'points': {'team': null, 'advance': 0},
+        'shifts': <Object>[],
+      }),
+    );
+
+    final shifts = await api.shifts(_session);
+
+    expect((shifts.teamPoints, shifts.status, shifts.statusUntil, shifts.updatedAt), (null, null, null, null));
+  });
+
+  test('shifts without points, for who has no team, are accepted', () async {
+    final (api, _) = _api(
+      (_) => _json({
+        'updated_at': null,
+        'status': 'up_to_date',
+        'status_until': null,
+        'points': null,
+        'shifts': <Object>[],
+      }),
+    );
+
+    final shifts = await api.shifts(_session);
+
+    expect((shifts.teamPoints, shifts.advancePoints), (null, null));
   });
 
   test('catalogue pages separate the products to store from those to remove', () async {

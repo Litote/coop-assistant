@@ -148,3 +148,36 @@ household that shopped that month.
   household did not shop then or fewer than 20 households did. Added after
   `months`: a client must accept a body without it.
 - `403 CONSENT_REQUIRED` until the member enabled the purchase history.
+
+## Shifts
+
+`GET /coop_app/v1/me/shifts` — feature `shifts`, served by the server only (not the
+Odoo module): the member's upcoming shifts, their points and their status. Read only:
+exchanges are made on the cooperative's site. No consent needed: nothing here comes
+from the purchases.
+
+```json
+{"updated_at": "2026-12-01 20:54:39", "status": "alert", "status_until": "2027-01-12",
+ "points": {"team": -1, "advance": 2},
+ "shifts": [{"id": 12, "name": "CLun-14h15", "start": "2026-12-28 13:15:00",
+             "end": "2026-12-28 16:15:00", "exchange_pending": false}]}
+```
+
+- `updated_at` (UTC): the last change known to the nightly copy, up to ten minutes late
+  after a new copy. Anything done since,
+  such as an exchange, is not in the answer: show it to the member.
+- `shifts`: the shifts not over yet that the member is expected at, soonest first;
+  `start` and `end` are UTC. `exchange_pending`: the member offered the shift for
+  exchange and nobody took it yet, so they are still expected.
+- `points.team`: the counter of a member with a regular team, 0 when up to date and
+  negative with shifts to catch up; `null` for a member of the flying team.
+  `points.advance`: the points of the extra (or flying team) shifts. `points` is `null`
+  for who has no team, such as an associated person.
+- `status`: `up_to_date`, `alert` (shifts to catch up), `delay` (extra time to catch
+  up), `suspended`, `unsubscribed`, `contact_office` (blocked or unpaid),
+  `no_shift_due`, or `null` when unknown. A client must accept values it does not know.
+- `status_until`: the day an `alert` or a `delay` ends in a suspension; else `null`.
+- Leaves are never served, nor their reasons: a member on leave and an exempted one
+  both get `no_shift_due`, and the shifts a leave covers are left out without a word.
+- `404 NOT_FOUND` when the feature is not listed: the cooperative does not manage
+  shifts in Odoo, or the server was not granted access to them.

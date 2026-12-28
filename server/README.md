@@ -28,6 +28,7 @@ App ──HTTPS──▶ Caddy ──▶ server 127.0.0.1:8080 ──SELECT─�
 | Code by email | With `SMTP_HOST` set, the password is followed by a 6-digit code sent to the partner's `email`, else to the login when it is an address (feature `email_code`, see `docs/api.md`). The address is the copy's: a change shows the next day. |
 | `member_number` | `res_partner.barcode_base`. |
 | Purchases | The household's: the cooperator and their associated people. Each member's tickets are shared only once that member enabled their own history. A change in who is shared restarts the sync (lines are upserted by id). |
+| Shifts | Feature `shifts`, listed when the copy has `coop_shift`'s tables and the role may read them. The member's own only: registrations `open`, `draft` or `replacing`, and `waiting` ones offered for exchange; other `waiting` ones are covered by a leave and left out. Points are `final_standard_point` and `final_ftop_point`. The leave tables are not granted, and `vacation` and `exempted` are served alike. |
 | Names | `ir_translation` in the member's language, else the stored name. |
 | `price_incl` | The point of sale's pricelist fixed price for the product, else `list_price`, then Odoo 12's `compute_all` (percent, fixed, division, group taxes; included taxes; `include_base_amount`; per-tax or global rounding). Other pricelist rules are not applied: the server logs a warning at start-up if there are any. |
 | Pictures | `image_variant`, else the template's `image`, from the filestore or the database, scaled to 256 px and cached on disk. |

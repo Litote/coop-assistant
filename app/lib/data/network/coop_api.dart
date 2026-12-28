@@ -2,6 +2,7 @@ import 'package:coop_assistant/domain/model/coop_server.dart';
 import 'package:coop_assistant/domain/model/product.dart';
 import 'package:coop_assistant/domain/model/purchase_line.dart';
 import 'package:coop_assistant/domain/orders/month_stats.dart';
+import 'package:coop_assistant/domain/shifts/member_shifts.dart';
 import 'package:dio/dio.dart';
 
 /// Version of the API contract this app speaks (see `docs/api.md`).
@@ -182,6 +183,31 @@ class CoopApi {
     );
   }
 
+  /// Feature `shifts`: the member's upcoming shifts, points and status.
+  Future<MemberShifts> shifts(Session session) async {
+    final body = await _call(() => _dio.get<Object?>('${session.server.apiUrl}/me/shifts', options: _auth(session)));
+    final points = body['points'] as Map<String, dynamic>?;
+    final statusUntil = body['status_until'] as String?;
+    final updatedAt = body['updated_at'] as String?;
+    return MemberShifts(
+      shifts: [
+        for (final shift in (body['shifts'] as List<dynamic>).cast<Map<String, dynamic>>())
+          Shift(
+            id: shift['id'] as int,
+            name: shift['name'] as String,
+            start: _utc(shift['start'] as String),
+            end: _utc(shift['end'] as String),
+            exchangePending: shift['exchange_pending'] as bool,
+          ),
+      ],
+      teamPoints: (points?['team'] as num?)?.toDouble(),
+      advancePoints: (points?['advance'] as num?)?.toDouble(),
+      status: ShiftStatus.ofCode(body['status'] as String?),
+      statusUntil: statusUntil == null ? null : DateTime.parse(statusUntil),
+      updatedAt: updatedAt == null ? null : _utc(updatedAt),
+    );
+  }
+
   Future<ProductPage> products(Session session, {String? cursor}) async {
     final body = await _call(
       () => _dio.get<Object?>(
@@ -242,11 +268,13 @@ class CoopApi {
     purchaseHistoryConsent: body['purchase_history_consent'] as bool,
   );
 
+  /// Odoo serves UTC date-times without a zone marker.
+  DateTime _utc(String dateTime) => DateTime.parse('${dateTime.replaceFirst(' ', 'T')}Z');
+
   PurchaseLine _line(Map<String, dynamic> json) => PurchaseLine(
     id: json['id'] as int,
     orderId: json['order_id'] as int,
-    // Odoo serves UTC date-times without a zone marker.
-    date: DateTime.parse('${(json['date'] as String).replaceFirst(' ', 'T')}Z'),
+    date: _utc(json['date'] as String),
     productId: json['product_id'] as int,
     productName: json['product_name'] as String,
     barcode: json['barcode'] as String?,

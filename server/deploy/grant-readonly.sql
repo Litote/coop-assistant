@@ -26,3 +26,20 @@ GRANT SELECT ON
     res_users,
     uom_uom
 TO coop_app_reader;
+
+-- The shifts, when the cooperative manages them in Odoo (coop_shift): only the columns the
+-- server reads. Leaves (shift_leave, shift_leave_type) are deliberately not granted.
+-- Without these grants the server works the same, without the "shifts" feature: a column
+-- missing from other versions of the modules must not stop the nightly restore.
+DO $$
+BEGIN
+    IF to_regclass('public.shift_registration') IS NOT NULL AND to_regclass('public.shift_shift') IS NOT NULL THEN
+        GRANT SELECT (id, partner_id, shift_id, state, exchange_state, is_technical, write_date)
+            ON shift_registration TO coop_app_reader;
+        GRANT SELECT (id, name, date_begin, date_end, state, active)
+            ON shift_shift TO coop_app_reader;
+    END IF;
+EXCEPTION
+    WHEN undefined_column THEN
+        RAISE WARNING 'Shifts not granted: %', SQLERRM;
+END $$;

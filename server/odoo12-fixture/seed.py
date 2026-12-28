@@ -210,6 +210,50 @@ ticket(dan.partner_id, 6, [("Milk 1L", 1)])
 for day in range(1, 8):  # enough for a few pages with a small page size
     ticket(bob.partner_id, 40 + day, [("Washing liquid 2L", 1)])
 
+
+# --- Shifts ------------------------------------------------------------------
+def shift(name, days, state="draft"):
+    start = now + timedelta(days=days)
+    return env["shift.shift"].create(
+        {"name": name, "date_begin": start, "date_end": start + timedelta(hours=3), "state": state}
+    )
+
+
+def register(member, on, state="open", exchange_state="draft", is_technical=False):
+    env["shift.registration"].create(
+        {
+            "partner_id": member.partner_id.id,
+            "shift_id": on.id,
+            "state": state,
+            "exchange_state": exchange_state,
+            "is_technical": is_technical,
+        }
+    )
+
+
+# Alice, in a regular team: one shift to catch up, before the alert ends.
+alice.partner_id.write(
+    {
+        "cooperative_state": "alert",
+        "shift_type": "standard",
+        "final_standard_point": -1,
+        "final_ftop_point": 2,
+        "date_alert_stop": now.date() + timedelta(days=20),
+    }
+)
+register(alice, shift("ALun-past", -28, state="done"), state="done")
+register(alice, shift("BLun-now", -0.05, state="confirm"))  # began an hour before the fixture
+register(alice, shift("DLun-next", 56))
+register(alice, shift("CLun-offered", 28), state="waiting", exchange_state="in_progress")
+register(alice, shift("AMar-leave", 35), state="waiting")
+register(alice, shift("AMer-cancelled", 36), state="cancel")
+register(alice, shift("AJeu-replaced", 37), state="replaced", exchange_state="replaced")
+register(alice, shift("AVen-closed", 38, state="cancel"))
+# Bob, in the flying team, on leave: only the shift he registered for himself.
+bob.partner_id.write({"cooperative_state": "vacation", "shift_type": "ftop", "final_ftop_point": 3})
+register(bob, shift("Flying team", 14), is_technical=True)
+register(bob, shift("BSam-extra", 7), state="draft")
+
 # --- What Odoo says ----------------------------------------------------------
 env.cr.execute("CREATE TABLE fixture_meta (generated_at timestamp NOT NULL)")
 env.cr.execute("INSERT INTO fixture_meta VALUES (%s)", [now])
