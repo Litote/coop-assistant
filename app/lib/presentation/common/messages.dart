@@ -69,9 +69,6 @@ String dayOfMonthLabel(DateTime instant) => '${instant.toLocal().day}';
 /// "17:30", in the device's time.
 String timeLabel(DateTime instant) => _timeFormat.format(instant.toLocal());
 
-/// "1 commande", "5 commandes".
-String orderCountLabel(int count) => count == 1 ? '1 commande' : '$count commandes';
-
 /// "Mardi 24 novembre 2026 à 17:30", in the device's time.
 String orderDateTimeLabel(DateTime instant) {
   final local = instant.toLocal();
