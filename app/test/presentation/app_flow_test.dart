@@ -6,6 +6,7 @@ import 'package:coop_assistant/data/repositories/purchase_repository.dart';
 import 'package:coop_assistant/data/repositories/shopping_list_repository.dart';
 import 'package:coop_assistant/domain/model/coop_server.dart';
 import 'package:coop_assistant/domain/model/product.dart';
+import 'package:coop_assistant/domain/model/product_label.dart';
 import 'package:coop_assistant/domain/model/purchase_line.dart';
 import 'package:coop_assistant/domain/orders/month_stats.dart';
 import 'package:coop_assistant/domain/orders/year_profile.dart';
@@ -13,6 +14,7 @@ import 'package:coop_assistant/domain/prices/price_history.dart';
 import 'package:coop_assistant/domain/shifts/member_shifts.dart';
 import 'package:coop_assistant/domain/shopping/shopping_list.dart';
 import 'package:coop_assistant/presentation/app.dart';
+import 'package:coop_assistant/presentation/common/label_badges.dart';
 import 'package:coop_assistant/presentation/common/messages.dart';
 import 'package:coop_assistant/presentation/product/price_chart.dart';
 import 'package:coop_assistant/presentation/session/session_cubit.dart';
@@ -451,6 +453,7 @@ void main() {
 
       await tap(tester, monthLabel(DateTime(lastWeek.year, lastWeek.month)));
       expect(find.text('Statistiques'), findsOneWidget);
+      expect(find.text('Bio et local'), findsNothing, reason: 'this server serves no label');
       expect(find.text('Dépensé'), findsOneWidget);
       expect(find.text('Épicerie'), findsOneWidget);
       expect(find.text('Fruits et légumes'), findsOneWidget);
@@ -473,6 +476,43 @@ void main() {
       expect(find.text('1 produit acheté en 5 ans'), findsOneWidget);
       expect(find.text('Carottes'), findsOneWidget);
       expect(find.textContaining('1 achat · 0,75 kg au total'), findsOneWidget);
+    });
+
+    testWidgets("a month's statistics say how much was organic and local", (tester) async {
+      when(() => api.me(any())).thenAnswer((_) async => _member(consent: true));
+      servePurchases([
+        PurchaseLine(
+          id: 1,
+          orderId: 10,
+          date: lastWeek,
+          productId: 5,
+          productName: 'Café moulu 250g',
+          uom: 'Units',
+          qty: 1,
+          totalIncl: 6,
+          labels: const {ProductLabel.organic},
+        ),
+        PurchaseLine(
+          id: 2,
+          orderId: 10,
+          date: lastWeek,
+          productId: 7,
+          productName: 'Savon',
+          uom: 'Units',
+          qty: 1,
+          totalIncl: 2,
+          labels: const {},
+        ),
+      ]);
+      await pumpApp(tester);
+      await openTab(tester);
+      await tap(tester, monthLabel(DateTime(lastWeek.year, lastWeek.month)));
+
+      expect(find.text('Bio et local'), findsOneWidget);
+      expect(find.text('Bio'), findsOneWidget);
+      expect(find.text(percentLabel(0.75)), findsOneWidget);
+      expect(find.text('Local'), findsOneWidget);
+      expect(find.text(percentLabel(0)), findsOneWidget);
     });
 
     testWidgets('À propos sums up the last twelve months', (tester) async {
@@ -714,6 +754,61 @@ void main() {
       await tap(tester, 'Fruits et légumes');
       expect(find.text('Carottes'), findsOneWidget);
       expect(find.text('Pâtes complètes 500g'), findsNothing);
+    });
+
+    testWidgets('shows labels and prices per kilogram, and filters by label', (tester) async {
+      serveCatalogue(api, const [
+        Product(
+          id: 5,
+          name: 'Café moulu 250g',
+          category: 'Épicerie',
+          uom: 'Units',
+          priceIncl: 4.9,
+          labels: {ProductLabel.organic},
+          weight: 0.25,
+        ),
+        Product(
+          id: 8,
+          name: 'Lait 1L',
+          category: 'Frais',
+          uom: 'Units',
+          priceIncl: 1.25,
+          labels: {ProductLabel.organic, ProductLabel.local},
+          volume: 1,
+        ),
+        Product(id: 9, name: 'Savon', category: 'Entretien', uom: 'Units', priceIncl: 2.7),
+      ]);
+      await pumpApp(tester);
+      await tap(tester, 'Catalogue');
+
+      expect(find.text('Épicerie · ${referencePriceLabel((price: 19.6, unit: 'kg'))}'), findsOneWidget);
+      expect(find.text('Frais · ${referencePriceLabel((price: 1.25, unit: 'L'))}'), findsOneWidget);
+      expect(find.text('Entretien'), findsOneWidget);
+      expect(find.widgetWithText(LabelBadges, 'Bio'), findsNWidgets(2));
+      expect(find.widgetWithText(LabelBadges, 'Local'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(FilterChip, 'Bio'));
+      await settle(tester);
+      expect(find.text('Savon'), findsNothing);
+      expect(find.text('Café moulu 250g'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilterChip, 'Local'));
+      await settle(tester);
+      expect(find.text('Café moulu 250g'), findsNothing);
+      expect(find.text('Lait 1L'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilterChip, 'Bio'));
+      await tester.tap(find.widgetWithText(FilterChip, 'Local'));
+      await settle(tester);
+      expect(find.text('Savon'), findsOneWidget);
+
+      await tap(tester, 'Café moulu 250g');
+      expect(find.text(referencePriceLabel((price: 19.6, unit: 'kg'))), findsOneWidget);
+      expect(find.widgetWithText(LabelBadges, 'Bio'), findsOneWidget);
+    });
+
+    testWidgets('without labels in the catalogue, there is no label filter', (tester) async {
+      await pumpApp(tester);
+      await tap(tester, 'Catalogue');
+      expect(find.byType(FilterChip), findsNothing);
     });
 
     testWidgets('a product shows its current price and how it moved', (tester) async {

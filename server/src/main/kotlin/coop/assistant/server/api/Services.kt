@@ -4,7 +4,9 @@ import coop.assistant.server.Limits
 import coop.assistant.server.auth.Member
 import coop.assistant.server.odoo.Cursor
 import coop.assistant.server.odoo.Key
+import coop.assistant.server.odoo.LabelNames
 import coop.assistant.server.odoo.OdooDatabase
+import coop.assistant.server.odoo.ProductLabel
 import coop.assistant.server.odoo.ProductRow
 import coop.assistant.server.odoo.ShiftSituation
 import coop.assistant.server.odoo.TaxCalculator
@@ -31,6 +33,19 @@ private fun settled(
     val limit = now - limits.cursorSafetyMargin
     return if (key.changed <= limit) key else Key(limit, 0)
 }
+
+private fun fingerprint(text: String): String =
+    MessageDigest
+        .getInstance("SHA-256")
+        .digest(text.toByteArray())
+        .take(8)
+        .joinToString("") { "%02x".format(it) }
+
+/** Says which [labels] (by id) a cursor was computed for. */
+private fun labelScope(labels: Map<Int, ProductLabel>): String =
+    labels.toSortedMap().entries.joinToString(",") { (id, label) -> "$id:${label.code}" }
+
+private fun Set<ProductLabel>?.codes(): List<String> = orEmpty().map(ProductLabel::code)
 
 /** `/me` and the purchase history consent. */
 class MemberService(
@@ -65,6 +80,7 @@ class PurchaseService(
     private val store: AppStore,
     private val clock: Clock,
     private val limits: Limits,
+    private val labelNames: LabelNames,
 ) {
     suspend fun purchases(
         member: Member,
@@ -75,12 +91,13 @@ class PurchaseService(
         if (member.partner.id !in partners) {
             throw ApiException(HttpStatusCode.Forbidden, "CONSENT_REQUIRED", "Purchase history is not enabled for this member.")
         }
-        val scope = fingerprint(partners, limits.purchaseHistoryMonths)
+        val labels = odoo.productLabels(labelNames)
+        val scope = fingerprint("${partners.joinToString(",")};${limits.purchaseHistoryMonths};${labelScope(labels)}")
         val received = cursorText?.let { Cursor.decode(it) ?: throw invalidCursor() }
         // A cursor computed for other partners (someone joined or left the
-        // household, or changed their consent) or another history window
-        // restarts the history: the older tickets would otherwise never be
-        // served. Lines are upserted by id.
+        // household, or changed their consent), another history window or other
+        // labels restarts the history: what they bring would otherwise never
+        // be served. Lines are upserted by id.
         val after = received?.takeIf { it.scope == scope }?.key ?: Key.START
         val now = LocalDateTime.now(clock.withZone(ZoneOffset.UTC))
         val orders = odoo.purchaseOrders(partners, now.minusMonths(limits.purchaseHistoryMonths), after, limits.purchasePageOrders + 1)
@@ -94,6 +111,7 @@ class PurchaseService(
             }
         val position = page.withIndex().associate { (index, key) -> key.id to index }
         val lines = if (page.isEmpty()) emptyList() else odoo.purchaseLines(page.map(Key::id), member.partner.lang)
+        val labelsOf = odoo.templateLabels(lines.map { it.templateId }, labels)
         return PurchasesBody(
             lines =
                 lines.sortedWith(compareBy({ position.getValue(it.orderId) }, { it.id })).map {
@@ -110,22 +128,13 @@ class PurchaseService(
                         qty = it.qty.toDouble(),
                         totalIncl = it.totalIncl.toDouble(),
                         category = it.category,
+                        labels = labelsOf[it.templateId].codes(),
                     )
                 },
             nextCursor = nextCursor,
             hasMore = hasMore,
         )
     }
-
-    private fun fingerprint(
-        partners: List<Int>,
-        historyMonths: Long,
-    ): String =
-        MessageDigest
-            .getInstance("SHA-256")
-            .digest("${partners.joinToString(",")};$historyMonths".toByteArray())
-            .take(8)
-            .joinToString("") { "%02x".format(it) }
 }
 
 /** The products sold at the till, with their public price taxes included. */
@@ -133,13 +142,27 @@ class CatalogueService(
     private val odoo: OdooDatabase,
     private val clock: Clock,
     private val limits: Limits,
+    private val labelNames: LabelNames,
 ) {
     suspend fun products(
         member: Member,
         cursorText: String?,
     ): ProductsBody {
         val now = LocalDateTime.now(clock.withZone(ZoneOffset.UTC))
-        val cursor = if (cursorText == null) Cursor(Key.START, bootstrapStart = now) else Cursor.decode(cursorText) ?: throw invalidCursor()
+        val labels = odoo.productLabels(labelNames)
+        val scope = fingerprint(labelScope(labels))
+        val received = cursorText?.let { Cursor.decode(it) ?: throw invalidCursor() }
+        val cursor =
+            when {
+                received == null -> Cursor(Key.START, bootstrapStart = now)
+
+                // Computed for other labels, or by a server that served none: everything
+                // is served again, products out of the catalogue included since the app
+                // may still hold them.
+                received.scope != scope -> Cursor(Key.START)
+
+                else -> received
+            }
         val company = odoo.company()
         val pricelistId = odoo.posPricelistId()
         // A first sync (all its pages) lists the catalogue only; afterwards,
@@ -150,16 +173,17 @@ class CatalogueService(
         val last = page.lastOrNull()?.key ?: cursor.key
         val nextCursor =
             when {
-                hasMore -> Cursor(last, cursor.bootstrapStart).encode()
+                hasMore -> Cursor(last, cursor.bootstrapStart, scope).encode()
 
                 // First sync complete: from now on, serve what changed since it began.
-                cursor.bootstrapStart != null -> Cursor(Key(cursor.bootstrapStart - limits.cursorSafetyMargin, 0)).encode()
+                cursor.bootstrapStart != null -> Cursor(Key(cursor.bootstrapStart - limits.cursorSafetyMargin, 0), scope = scope).encode()
 
-                page.isNotEmpty() -> Cursor(settled(last, now, limits)).encode()
+                page.isNotEmpty() -> Cursor(settled(last, now, limits), scope = scope).encode()
 
                 else -> cursorText
             }
         val products = odoo.products(page.map { it.key.id }, member.partner.lang).associateBy { it.id }
+        val labelsOf = odoo.templateLabels(products.values.map(ProductRow::templateId), labels)
         val withImage = odoo.productsWithImage(products.values)
         val calculator = TaxCalculator(odoo.taxes(company.id), company.currencyRounding, company.roundGlobally)
         val priced = prices(products.values, pricelistId, now.toLocalDate(), calculator)
@@ -176,6 +200,9 @@ class CatalogueService(
                         priceIncl = priced.getValue(product.id).toDouble(),
                         hasImage = product.id in withImage,
                         active = row.inCatalogue,
+                        labels = labelsOf[product.templateId].codes(),
+                        weight = product.weight?.toDouble(),
+                        volume = product.volume?.toDouble(),
                     )
                 },
             nextCursor = nextCursor,

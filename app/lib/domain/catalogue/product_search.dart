@@ -1,4 +1,5 @@
 import 'package:coop_assistant/domain/model/product.dart';
+import 'package:coop_assistant/domain/model/product_label.dart';
 
 const _accents = {
   'à': 'a',
@@ -38,15 +39,20 @@ String foldForSearch(String text) {
   return buffer.toString();
 }
 
-/// Products of [category] (any when null) matching [query]: every word typed
+/// Products of [category] (any when null) with all of [labels] matching [query]: every word typed
 /// must appear in the name, whatever the case and accents; a barcode matches
 /// when typed in full.
-List<Product> searchProducts(Iterable<Product> products, {String query = '', String? category}) {
+List<Product> searchProducts(
+  Iterable<Product> products, {
+  String query = '',
+  String? category,
+  Set<ProductLabel> labels = const {},
+}) {
   final words = foldForSearch(query).split(RegExp(r'\s+')).where((word) => word.isNotEmpty).toList();
   final barcode = query.trim();
   return [
     for (final product in products)
-      if (category == null || product.category == category)
+      if ((category == null || product.category == category) && product.labels.containsAll(labels))
         if (words.isEmpty || product.barcode == barcode || words.every(foldForSearch(product.name).contains)) product,
   ];
 }

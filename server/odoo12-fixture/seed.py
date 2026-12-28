@@ -93,6 +93,18 @@ CATALOGUE = [
     ("Archived product", "Produit archivé", "3760000000185", 1.00, vat_5_5_incl, {"active": False}),
     ("Not for sale", "Pas en vente", "3760000000192", 1.00, vat_5_5_incl, {"sale_ok": False}),
 ]
+labels = {
+    name: env["product.label"].create({"name": name, "code": name, "active": active})
+    for name, active in [("EuroLogo_small", True), ("EuroLogo", False), ("Local_small", True), ("chaudronLogo", True)]
+}
+gram, litre = env.ref("uom.product_uom_gram"), env.ref("uom.product_uom_litre")
+# english name: labels, extra values. A label archived in Odoo stays on its products.
+DETAILS = {
+    "Ground coffee 250g": (["EuroLogo_small", "chaudronLogo"], {"weight": 0.25, "weight_uom_id": kg.id}),
+    "Milk 1L": (["EuroLogo", "Local_small"], {"volume": 1.0, "volume_uom_id": litre.id}),
+    "Honey 500g": (["Local_small"], {"weight": 500, "weight_uom_id": gram.id}),
+    "Soap": (["chaudronLogo"], {}),
+}
 products = {}
 for english, french, barcode, price, taxes, extra in CATALOGUE:
     values = {
@@ -107,6 +119,8 @@ for english, french, barcode, price, taxes, extra in CATALOGUE:
     product = env["product.product"].with_context(active_test=False).create(values)
     product.product_tmpl_id.with_context(lang="fr_FR").name = french
     products[english] = product
+    label_names, details = DETAILS.get(english, ([], {}))
+    product.product_tmpl_id.write({"label_ids": [(6, 0, [labels[name].id for name in label_names])], **details})
 products["Ground coffee 250g"].image = png(600, 400, (111, 78, 55))
 products["Milk 1L"].image = png(40, 40, (240, 240, 240))
 

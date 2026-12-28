@@ -16,6 +16,8 @@ GRANT SELECT ON
     pos_order,
     pos_order_line,
     product_category,
+    product_label,
+    product_label_product_rel,
     product_pricelist_item,
     product_product,
     product_taxes_rel,

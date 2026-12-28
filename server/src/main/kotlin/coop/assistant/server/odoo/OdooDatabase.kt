@@ -66,6 +66,7 @@ data class PurchaseLine(
     val totalIncl: BigDecimal,
     /** As in the catalogue: the till's category, else the product's. */
     val category: String,
+    val templateId: Int,
 )
 
 data class ProductKey(
@@ -115,6 +116,10 @@ data class ProductRow(
     val category: String,
     val uom: String,
     val listPrice: BigDecimal,
+    /** Of one unit, in kilograms; `null` when the cooperative did not fill it in. */
+    val weight: BigDecimal?,
+    /** Of one unit, in litres; `null` when the cooperative did not fill it in. */
+    val volume: BigDecimal?,
 )
 
 /** A fixed price of the point of sale's pricelist, on a variant or on a template. */
@@ -486,7 +491,7 @@ class OdooDatabase(
         dataSource.withConnection { db ->
             db.query(
                 """
-            SELECT l.id, l.order_id, o.date_order, l.product_id, l.qty, l.price_subtotal_incl, pp.barcode,
+            SELECT l.id, l.order_id, o.date_order, l.product_id, pt.id AS template_id, l.qty, l.price_subtotal_incl, pp.barcode,
                    COALESCE(NULLIF(o.pos_reference, ''), o.name) AS order_ref, buyer.name AS buyer,
                    COALESCE(NULLIF(tn.value, ''), pt.name) AS product_name,
                    COALESCE(NULLIF(tu.value, ''), u.name) AS uom,
@@ -523,6 +528,7 @@ class OdooDatabase(
                     qty = it.decimal("qty"),
                     totalIncl = it.decimal("price_subtotal_incl"),
                     category = it.getString("category"),
+                    templateId = it.getInt("template_id"),
                 )
             }
         }
@@ -585,6 +591,8 @@ class OdooDatabase(
             db.query(
                 """
             SELECT pp.id, pt.id AS template_id, pp.barcode, pt.list_price,
+                   ROUND(NULLIF(pt.weight, 0) / COALESCE(wu.factor, 1), 6) AS weight,
+                   ROUND(NULLIF(pt.volume, 0) / COALESCE(vu.factor, 1), 6) AS volume,
                    COALESCE(NULLIF(tn.value, ''), pt.name) AS name,
                    COALESCE(NULLIF(tc.value, ''), pc.name, categ.name) AS category,
                    COALESCE(NULLIF(tu.value, ''), u.name) AS uom
@@ -592,6 +600,8 @@ class OdooDatabase(
               JOIN product_template pt ON pt.id = pp.product_tmpl_id
               JOIN product_category categ ON categ.id = pt.categ_id
               JOIN uom_uom u ON u.id = pt.uom_id
+              LEFT JOIN uom_uom wu ON wu.id = pt.weight_uom_id
+              LEFT JOIN uom_uom vu ON vu.id = pt.volume_uom_id
               LEFT JOIN pos_category pc ON pc.id = pt.pos_categ_id
               ${translationJoin("tn", "product.template,name", "pt.id")}
               ${translationJoin("tc", "pos.category,name", "pc.id")}
@@ -611,9 +621,52 @@ class OdooDatabase(
                     category = it.getString("category"),
                     uom = it.getString("uom"),
                     listPrice = it.decimal("list_price"),
+                    weight = it.getBigDecimal("weight"),
+                    volume = it.getBigDecimal("volume"),
                 )
             }
         }
+
+    /**
+     * The labels in use the app knows, by id; archived ones included, as they stay
+     * on their products. None when the copy has no labels, or when the server's
+     * role may not read them (see deploy/grant-readonly.sql): the rest still works.
+     */
+    suspend fun productLabels(names: LabelNames): Map<Int, ProductLabel> =
+        try {
+            dataSource
+                .withConnection { db ->
+                    db.query(
+                        "SELECT id, name FROM product_label WHERE id IN (SELECT product_label_id FROM product_label_product_rel)",
+                    ) { it.getInt("id") to names.kindOf(it.getString("name")) }
+                }.mapNotNull { (id, kind) -> kind?.let { id to it } }
+                .toMap()
+        } catch (e: SQLException) {
+            if (e.sqlState !in LABELS_UNREADABLE) throw e
+            log.warn("Product labels cannot be read, none is served: {}", e.message)
+            emptyMap()
+        }
+
+    /** The labels of each template among [labels] (see [productLabels]). */
+    suspend fun templateLabels(
+        templateIds: Collection<Int>,
+        labels: Map<Int, ProductLabel>,
+    ): Map<Int, Set<ProductLabel>> {
+        if (templateIds.isEmpty() || labels.isEmpty()) return emptyMap()
+        return dataSource
+            .withConnection { db ->
+                db.query(
+                    """
+                    SELECT product_template_id, product_label_id
+                      FROM product_label_product_rel
+                     WHERE product_template_id = ANY(?) AND product_label_id = ANY(?)
+                    """,
+                    templateIds.toSet(),
+                    labels.keys,
+                ) { it.getInt(1) to labels.getValue(it.getInt(2)) }
+            }.groupBy({ it.first }, { it.second })
+            .mapValues { it.value.toSortedSet() }
+    }
 
     /** Active taxes of the company, with their children for group taxes. */
     suspend fun taxes(companyId: Int): Map<Int, Tax> =
@@ -811,6 +864,9 @@ class OdooDatabase(
                 "shift_shift.active",
             )
         val PAID_STATES = listOf("paid", "done", "invoiced")
+
+        /** PostgreSQL's `undefined_table` and `insufficient_privilege`. */
+        val LABELS_UNREADABLE = setOf("42P01", "42501")
         const val EPOCH = "TIMESTAMP '1970-01-01'"
 
         /** What makes a product part of the shop's catalogue. */

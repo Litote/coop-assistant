@@ -37,6 +37,7 @@ class PurchaseRepository {
         orderRef: row.orderRef,
         buyer: row.buyer,
         category: row.category,
+        labels: row.labels,
       ),
   ];
 
@@ -71,6 +72,7 @@ class PurchaseRepository {
                 orderRef: Value(line.orderRef),
                 buyer: Value(line.buyer),
                 category: Value(line.category),
+                labels: Value(line.labels),
               ),
           ]),
         );

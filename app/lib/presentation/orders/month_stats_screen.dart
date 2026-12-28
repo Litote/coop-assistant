@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 
+import 'package:coop_assistant/domain/model/product_label.dart';
 import 'package:coop_assistant/domain/orders/month_stats.dart';
+import 'package:coop_assistant/presentation/common/label_badges.dart';
 import 'package:coop_assistant/presentation/common/messages.dart';
 import 'package:coop_assistant/presentation/common/product_image.dart';
 import 'package:coop_assistant/presentation/orders/month_stats_cubit.dart';
@@ -57,6 +59,7 @@ class MonthStatsScreen extends StatelessWidget {
                 ),
               )
             else ...[
+              if (state.hasLabels) ..._labelShares(context, stats),
               _breakdownHeader(context, state),
               for (final share in shares) _shareTile(context, state, share),
             ],
@@ -64,6 +67,29 @@ class MonthStatsScreen extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  /// The part of the month's spending that went to each label.
+  List<Widget> _labelShares(BuildContext context, MonthStats stats) {
+    final theme = Theme.of(context);
+    return [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
+        child: Text('Bio et local', style: theme.textTheme.titleMedium),
+      ),
+      for (final label in ProductLabel.values)
+        _ShareTile(
+          SpendingShare(label: labelName(label), amount: stats.byLabel[label] ?? 0, share: stats.labelShare(label)),
+          icon: labelIcon(label),
+        ),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Text(
+          "D'après les labels actuels des produits. Un produit bio et local compte dans les deux.",
+          style: theme.textTheme.bodySmall!.copyWith(color: theme.colorScheme.onSurfaceVariant),
+        ),
+      ),
+    ];
   }
 
   Widget _breakdownHeader(BuildContext context, MonthStatsState state) {
@@ -384,15 +410,18 @@ class _MonthlyBarsState extends State<_MonthlyBars> {
   }
 }
 
-/// A category or a product: what was spent on it, and its part of the month.
+/// A category, a product or a label: what was spent on it, and its part of the month.
 class _ShareTile extends StatelessWidget {
-  const _ShareTile(this.share, {required this.hasImage, required this.onTap});
+  const _ShareTile(this.share, {this.hasImage = false, this.icon, this.onTap});
 
   final SpendingShare share;
   final bool hasImage;
 
+  /// Shown first, for a label.
+  final IconData? icon;
+
   /// Opens the product, or the category.
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -410,6 +439,7 @@ class _ShareTile extends StatelessWidget {
               ProductImage(productId: productId, hasImage: hasImage, size: 40),
               const SizedBox(width: 12),
             ],
+            if (icon != null) ...[Icon(icon, color: scheme.primary), const SizedBox(width: 12)],
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

@@ -36,6 +36,10 @@ docker compose up -d odoo        # http://localhost:8069
 Seeded members: `alice@example.org`, `bob@example.org`, `chloe@example.org`,
 password `coop-password-1` (Odoo administrator: `admin` / `admin`).
 
+Products are shown as organic or local from their Odoo product tags: `Bio` or `Organic`, and
+`Local`, whatever the case. The system parameters `coop_shopping_api.organic_tags` and
+`coop_shopping_api.local_tags` (comma separated) name other tags.
+
 ## Tests
 
 From the repository root, `./gradlew check` runs the server and app checks (see

@@ -11,7 +11,7 @@ import struct
 import zlib
 from datetime import timedelta
 
-from odoo import fields
+from odoo import Command, fields
 from odoo.addons.coop_shopping_api.tests.common import create_member, create_pos_order, open_pos_session
 
 HISTORY_DAYS = 180
@@ -136,6 +136,18 @@ for category_name, product_names in CATEGORIES.items():
     for product in env["product.product"].search([("name", "in", product_names)]):
         if product.pos_categ_ids != category:
             product.pos_categ_ids = category
+TAGS = {
+    "Bio": ["Café moulu 250g", "Lait demi-écrémé 1L", "Lentilles vertes (vrac)", "Carottes"],
+    "Local": ["Lait demi-écrémé 1L", "Carottes", "Pommes"],
+}
+WEIGHTS = {"Café moulu 250g": 0.25, "Pâtes complètes 500g": 0.5, "Beurre doux 250g": 0.25, "Farine T65 1kg": 1}
+for tag_name, product_names in TAGS.items():
+    tag = env["product.tag"].search([("name", "=", tag_name)], limit=1) or env["product.tag"].create({"name": tag_name})
+    env["product.product"].search([("name", "in", product_names)]).product_tmpl_id.write(
+        {"product_tag_ids": [Command.link(tag.id)]}
+    )
+for product in env["product.product"].search([("name", "in", list(WEIGHTS))]):
+    product.weight = WEIGHTS[product.name]
 coffee = env["product.product"].search([("name", "=", "Café moulu 250g")], limit=1)
 if coffee and not coffee.image_1920:
     coffee.image_1920 = plain_png(111, 78, 55)

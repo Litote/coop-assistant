@@ -2,6 +2,7 @@ import 'package:coop_assistant/data/local/app_database.dart';
 import 'package:coop_assistant/data/network/coop_api.dart';
 import 'package:coop_assistant/data/repositories/purchase_repository.dart';
 import 'package:coop_assistant/domain/model/coop_server.dart';
+import 'package:coop_assistant/domain/model/product_label.dart';
 import 'package:coop_assistant/domain/model/purchase_line.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,6 +14,14 @@ const _session = Session(
   server: CoopServer(name: 'Coop', baseUrl: 'https://coop.example', apiBase: '/coop_app/v1', features: []),
   token: 'tok',
 );
+
+/// Takes out of today's schema what version 6 added.
+const _withoutLabels = [
+  'ALTER TABLE purchase_lines DROP COLUMN labels',
+  'ALTER TABLE products DROP COLUMN labels',
+  'ALTER TABLE products DROP COLUMN weight',
+  'ALTER TABLE products DROP COLUMN volume',
+];
 
 PurchaseLine _line(int id, {double qty = 1}) => PurchaseLine(
   id: id,
@@ -26,6 +35,7 @@ PurchaseLine _line(int id, {double qty = 1}) => PurchaseLine(
   totalIncl: 4.5 * qty,
   orderRef: 'Order 00001',
   buyer: 'Alice',
+  labels: const {ProductLabel.local},
 );
 
 void main() {
@@ -58,6 +68,7 @@ void main() {
       ('Coffee', '376', 'Units', 1, 4.5),
     );
     expect((stored.orderRef, stored.buyer), ('Order 00001', 'Alice'));
+    expect(stored.labels, {ProductLabel.local});
     expect(stored.date.isAtSameMomentAs(DateTime.utc(2026, 11, 1, 18)), isTrue);
   });
 
@@ -130,6 +141,7 @@ void main() {
       NativeDatabase.memory(
         setup: (raw) {
           tables.forEach(raw.execute);
+          _withoutLabels.forEach(raw.execute);
           raw
             ..execute('ALTER TABLE purchase_lines DROP COLUMN order_ref')
             ..execute('ALTER TABLE purchase_lines DROP COLUMN buyer')
@@ -148,7 +160,7 @@ void main() {
     final line = (await PurchaseRepository(upgraded, api).watchLines().first).single;
     expect((line.productName, line.orderRef, line.buyer), ('Coffee', null, null));
     final cursors = await upgraded.select(upgraded.syncCursors).get();
-    expect(cursors.map((row) => row.feed), ['products'], reason: 'the purchases are fetched again from the start');
+    expect(cursors, isEmpty, reason: 'both feeds are fetched again from the start');
   });
 
   test('upgrading from version 4 adds the category and fetches the history again', () async {
@@ -162,6 +174,7 @@ void main() {
       NativeDatabase.memory(
         setup: (raw) {
           tables.forEach(raw.execute);
+          _withoutLabels.forEach(raw.execute);
           raw
             ..execute('ALTER TABLE purchase_lines DROP COLUMN category')
             ..execute(
@@ -178,6 +191,6 @@ void main() {
     final line = (await PurchaseRepository(upgraded, api).watchLines().first).single;
     expect((line.buyer, line.category), ('Alice', null));
     final cursors = await upgraded.select(upgraded.syncCursors).get();
-    expect(cursors.map((row) => row.feed), ['products'], reason: 'the purchases are fetched again from the start');
+    expect(cursors, isEmpty, reason: 'both feeds are fetched again from the start');
   });
 }

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:coop_assistant/data/repositories/product_repository.dart';
 import 'package:coop_assistant/data/repositories/purchase_repository.dart';
+import 'package:coop_assistant/domain/model/product_label.dart';
 import 'package:coop_assistant/domain/orders/month_stats.dart';
 import 'package:coop_assistant/domain/orders/orders.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -15,6 +16,7 @@ class MonthStatsState {
     this.category,
     this.orders = const [],
     this.categoryOf = const {},
+    this.labelsOf = const {},
     this.productsWithImage = const {},
     this.breakdown = StatsBreakdown.categories,
     this.loaded = false,
@@ -29,6 +31,7 @@ class MonthStatsState {
   /// Most recent first.
   final List<Order> orders;
   final Map<int, String> categoryOf;
+  final Map<int, Set<ProductLabel>> labelsOf;
   final Set<int> productsWithImage;
   final StatsBreakdown breakdown;
   final bool loaded;
@@ -39,7 +42,12 @@ class MonthStatsState {
     null => orders,
   };
 
-  MonthStats get stats => monthStats(_scoped, month, categoryOf);
+  MonthStats get stats => monthStats(_scoped, month, categoryOf, labelsOf: labelsOf);
+
+  /// Whether the cooperative labels its products (an older server says nothing of it).
+  bool get hasLabels =>
+      labelsOf.values.any((labels) => labels.isNotEmpty) ||
+      orders.any((order) => order.lines.any((line) => line.labels?.isNotEmpty ?? false));
 
   /// For a category: its part of everything spent in the month.
   double? get shareOfMonth {
@@ -63,6 +71,7 @@ class MonthStatsState {
     DateTime? month,
     List<Order>? orders,
     Map<int, String>? categoryOf,
+    Map<int, Set<ProductLabel>>? labelsOf,
     Set<int>? productsWithImage,
     StatsBreakdown? breakdown,
     bool? loaded,
@@ -71,6 +80,7 @@ class MonthStatsState {
     category: category,
     orders: orders ?? this.orders,
     categoryOf: categoryOf ?? this.categoryOf,
+    labelsOf: labelsOf ?? this.labelsOf,
     productsWithImage: productsWithImage ?? this.productsWithImage,
     breakdown: breakdown ?? this.breakdown,
     loaded: loaded ?? this.loaded,
@@ -97,6 +107,7 @@ class MonthStatsCubit extends Cubit<MonthStatsState> {
           emit(
             state.copyWith(
               categoryOf: {for (final product in catalogue) product.id: product.category},
+              labelsOf: {for (final product in catalogue) product.id: product.labels},
               productsWithImage: {
                 for (final product in catalogue)
                   if (product.hasImage) product.id,

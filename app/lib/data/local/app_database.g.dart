@@ -117,6 +117,14 @@ class $PurchaseLinesTable extends PurchaseLines with TableInfo<$PurchaseLinesTab
     requiredDuringInsert: false,
   );
   @override
+  late final GeneratedColumnWithTypeConverter<Set<ProductLabel>?, String> labels = GeneratedColumn<String>(
+    'labels',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  ).withConverter<Set<ProductLabel>?>($PurchaseLinesTable.$converterlabelsn);
+  @override
   List<GeneratedColumn> get $columns => [
     id,
     orderId,
@@ -130,6 +138,7 @@ class $PurchaseLinesTable extends PurchaseLines with TableInfo<$PurchaseLinesTab
     orderRef,
     buyer,
     category,
+    labels,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -211,6 +220,9 @@ class $PurchaseLinesTable extends PurchaseLines with TableInfo<$PurchaseLinesTab
       orderRef: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}order_ref']),
       buyer: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}buyer']),
       category: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}category']),
+      labels: $PurchaseLinesTable.$converterlabelsn.fromSql(
+        attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}labels']),
+      ),
     );
   }
 
@@ -218,6 +230,9 @@ class $PurchaseLinesTable extends PurchaseLines with TableInfo<$PurchaseLinesTab
   $PurchaseLinesTable createAlias(String alias) {
     return $PurchaseLinesTable(attachedDatabase, alias);
   }
+
+  static TypeConverter<Set<ProductLabel>, String> $converterlabels = const LabelsConverter();
+  static TypeConverter<Set<ProductLabel>?, String?> $converterlabelsn = NullAwareTypeConverter.wrap($converterlabels);
 }
 
 class PurchaseLineRow extends DataClass implements Insertable<PurchaseLineRow> {
@@ -233,6 +248,7 @@ class PurchaseLineRow extends DataClass implements Insertable<PurchaseLineRow> {
   final String? orderRef;
   final String? buyer;
   final String? category;
+  final Set<ProductLabel>? labels;
   const PurchaseLineRow({
     required this.id,
     required this.orderId,
@@ -246,6 +262,7 @@ class PurchaseLineRow extends DataClass implements Insertable<PurchaseLineRow> {
     this.orderRef,
     this.buyer,
     this.category,
+    this.labels,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -270,6 +287,9 @@ class PurchaseLineRow extends DataClass implements Insertable<PurchaseLineRow> {
     if (!nullToAbsent || category != null) {
       map['category'] = Variable<String>(category);
     }
+    if (!nullToAbsent || labels != null) {
+      map['labels'] = Variable<String>($PurchaseLinesTable.$converterlabelsn.toSql(labels));
+    }
     return map;
   }
 
@@ -287,6 +307,7 @@ class PurchaseLineRow extends DataClass implements Insertable<PurchaseLineRow> {
       orderRef: orderRef == null && nullToAbsent ? const Value.absent() : Value(orderRef),
       buyer: buyer == null && nullToAbsent ? const Value.absent() : Value(buyer),
       category: category == null && nullToAbsent ? const Value.absent() : Value(category),
+      labels: labels == null && nullToAbsent ? const Value.absent() : Value(labels),
     );
   }
 
@@ -305,6 +326,7 @@ class PurchaseLineRow extends DataClass implements Insertable<PurchaseLineRow> {
       orderRef: serializer.fromJson<String?>(json['orderRef']),
       buyer: serializer.fromJson<String?>(json['buyer']),
       category: serializer.fromJson<String?>(json['category']),
+      labels: serializer.fromJson<Set<ProductLabel>?>(json['labels']),
     );
   }
   @override
@@ -323,6 +345,7 @@ class PurchaseLineRow extends DataClass implements Insertable<PurchaseLineRow> {
       'orderRef': serializer.toJson<String?>(orderRef),
       'buyer': serializer.toJson<String?>(buyer),
       'category': serializer.toJson<String?>(category),
+      'labels': serializer.toJson<Set<ProductLabel>?>(labels),
     };
   }
 
@@ -339,6 +362,7 @@ class PurchaseLineRow extends DataClass implements Insertable<PurchaseLineRow> {
     Value<String?> orderRef = const Value.absent(),
     Value<String?> buyer = const Value.absent(),
     Value<String?> category = const Value.absent(),
+    Value<Set<ProductLabel>?> labels = const Value.absent(),
   }) => PurchaseLineRow(
     id: id ?? this.id,
     orderId: orderId ?? this.orderId,
@@ -352,6 +376,7 @@ class PurchaseLineRow extends DataClass implements Insertable<PurchaseLineRow> {
     orderRef: orderRef.present ? orderRef.value : this.orderRef,
     buyer: buyer.present ? buyer.value : this.buyer,
     category: category.present ? category.value : this.category,
+    labels: labels.present ? labels.value : this.labels,
   );
   PurchaseLineRow copyWithCompanion(PurchaseLinesCompanion data) {
     return PurchaseLineRow(
@@ -367,6 +392,7 @@ class PurchaseLineRow extends DataClass implements Insertable<PurchaseLineRow> {
       orderRef: data.orderRef.present ? data.orderRef.value : this.orderRef,
       buyer: data.buyer.present ? data.buyer.value : this.buyer,
       category: data.category.present ? data.category.value : this.category,
+      labels: data.labels.present ? data.labels.value : this.labels,
     );
   }
 
@@ -384,14 +410,28 @@ class PurchaseLineRow extends DataClass implements Insertable<PurchaseLineRow> {
           ..write('totalIncl: $totalIncl, ')
           ..write('orderRef: $orderRef, ')
           ..write('buyer: $buyer, ')
-          ..write('category: $category')
+          ..write('category: $category, ')
+          ..write('labels: $labels')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode =>
-      Object.hash(id, orderId, date, productId, productName, barcode, uom, qty, totalIncl, orderRef, buyer, category);
+  int get hashCode => Object.hash(
+    id,
+    orderId,
+    date,
+    productId,
+    productName,
+    barcode,
+    uom,
+    qty,
+    totalIncl,
+    orderRef,
+    buyer,
+    category,
+    labels,
+  );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -407,7 +447,8 @@ class PurchaseLineRow extends DataClass implements Insertable<PurchaseLineRow> {
           other.totalIncl == this.totalIncl &&
           other.orderRef == this.orderRef &&
           other.buyer == this.buyer &&
-          other.category == this.category);
+          other.category == this.category &&
+          other.labels == this.labels);
 }
 
 class PurchaseLinesCompanion extends UpdateCompanion<PurchaseLineRow> {
@@ -423,6 +464,7 @@ class PurchaseLinesCompanion extends UpdateCompanion<PurchaseLineRow> {
   final Value<String?> orderRef;
   final Value<String?> buyer;
   final Value<String?> category;
+  final Value<Set<ProductLabel>?> labels;
   const PurchaseLinesCompanion({
     this.id = const Value.absent(),
     this.orderId = const Value.absent(),
@@ -436,6 +478,7 @@ class PurchaseLinesCompanion extends UpdateCompanion<PurchaseLineRow> {
     this.orderRef = const Value.absent(),
     this.buyer = const Value.absent(),
     this.category = const Value.absent(),
+    this.labels = const Value.absent(),
   });
   PurchaseLinesCompanion.insert({
     this.id = const Value.absent(),
@@ -450,6 +493,7 @@ class PurchaseLinesCompanion extends UpdateCompanion<PurchaseLineRow> {
     this.orderRef = const Value.absent(),
     this.buyer = const Value.absent(),
     this.category = const Value.absent(),
+    this.labels = const Value.absent(),
   }) : orderId = Value(orderId),
        date = Value(date),
        productId = Value(productId),
@@ -470,6 +514,7 @@ class PurchaseLinesCompanion extends UpdateCompanion<PurchaseLineRow> {
     Expression<String>? orderRef,
     Expression<String>? buyer,
     Expression<String>? category,
+    Expression<String>? labels,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -484,6 +529,7 @@ class PurchaseLinesCompanion extends UpdateCompanion<PurchaseLineRow> {
       if (orderRef != null) 'order_ref': orderRef,
       if (buyer != null) 'buyer': buyer,
       if (category != null) 'category': category,
+      if (labels != null) 'labels': labels,
     });
   }
 
@@ -500,6 +546,7 @@ class PurchaseLinesCompanion extends UpdateCompanion<PurchaseLineRow> {
     Value<String?>? orderRef,
     Value<String?>? buyer,
     Value<String?>? category,
+    Value<Set<ProductLabel>?>? labels,
   }) {
     return PurchaseLinesCompanion(
       id: id ?? this.id,
@@ -514,6 +561,7 @@ class PurchaseLinesCompanion extends UpdateCompanion<PurchaseLineRow> {
       orderRef: orderRef ?? this.orderRef,
       buyer: buyer ?? this.buyer,
       category: category ?? this.category,
+      labels: labels ?? this.labels,
     );
   }
 
@@ -556,6 +604,9 @@ class PurchaseLinesCompanion extends UpdateCompanion<PurchaseLineRow> {
     if (category.present) {
       map['category'] = Variable<String>(category.value);
     }
+    if (labels.present) {
+      map['labels'] = Variable<String>($PurchaseLinesTable.$converterlabelsn.toSql(labels.value));
+    }
     return map;
   }
 
@@ -573,7 +624,8 @@ class PurchaseLinesCompanion extends UpdateCompanion<PurchaseLineRow> {
           ..write('totalIncl: $totalIncl, ')
           ..write('orderRef: $orderRef, ')
           ..write('buyer: $buyer, ')
-          ..write('category: $category')
+          ..write('category: $category, ')
+          ..write('labels: $labels')
           ..write(')'))
         .toString();
   }
@@ -939,7 +991,34 @@ class $ProductsTable extends Products with TableInfo<$ProductsTable, ProductRow>
     defaultValue: const Constant(false),
   );
   @override
-  List<GeneratedColumn> get $columns => [id, name, barcode, category, uom, priceIncl, hasImage];
+  late final GeneratedColumnWithTypeConverter<Set<ProductLabel>, String> labels = GeneratedColumn<String>(
+    'labels',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  ).withConverter<Set<ProductLabel>>($ProductsTable.$converterlabels);
+  static const VerificationMeta _weightMeta = const VerificationMeta('weight');
+  @override
+  late final GeneratedColumn<double> weight = GeneratedColumn<double>(
+    'weight',
+    aliasedName,
+    true,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _volumeMeta = const VerificationMeta('volume');
+  @override
+  late final GeneratedColumn<double> volume = GeneratedColumn<double>(
+    'volume',
+    aliasedName,
+    true,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, name, barcode, category, uom, priceIncl, hasImage, labels, weight, volume];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -978,6 +1057,12 @@ class $ProductsTable extends Products with TableInfo<$ProductsTable, ProductRow>
     if (data.containsKey('has_image')) {
       context.handle(_hasImageMeta, hasImage.isAcceptableOrUnknown(data['has_image']!, _hasImageMeta));
     }
+    if (data.containsKey('weight')) {
+      context.handle(_weightMeta, weight.isAcceptableOrUnknown(data['weight']!, _weightMeta));
+    }
+    if (data.containsKey('volume')) {
+      context.handle(_volumeMeta, volume.isAcceptableOrUnknown(data['volume']!, _volumeMeta));
+    }
     return context;
   }
 
@@ -994,6 +1079,11 @@ class $ProductsTable extends Products with TableInfo<$ProductsTable, ProductRow>
       uom: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}uom'])!,
       priceIncl: attachedDatabase.typeMapping.read(DriftSqlType.double, data['${effectivePrefix}price_incl'])!,
       hasImage: attachedDatabase.typeMapping.read(DriftSqlType.bool, data['${effectivePrefix}has_image'])!,
+      labels: $ProductsTable.$converterlabels.fromSql(
+        attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}labels'])!,
+      ),
+      weight: attachedDatabase.typeMapping.read(DriftSqlType.double, data['${effectivePrefix}weight']),
+      volume: attachedDatabase.typeMapping.read(DriftSqlType.double, data['${effectivePrefix}volume']),
     );
   }
 
@@ -1001,6 +1091,8 @@ class $ProductsTable extends Products with TableInfo<$ProductsTable, ProductRow>
   $ProductsTable createAlias(String alias) {
     return $ProductsTable(attachedDatabase, alias);
   }
+
+  static TypeConverter<Set<ProductLabel>, String> $converterlabels = const LabelsConverter();
 }
 
 class ProductRow extends DataClass implements Insertable<ProductRow> {
@@ -1011,6 +1103,9 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
   final String uom;
   final double priceIncl;
   final bool hasImage;
+  final Set<ProductLabel> labels;
+  final double? weight;
+  final double? volume;
   const ProductRow({
     required this.id,
     required this.name,
@@ -1019,6 +1114,9 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
     required this.uom,
     required this.priceIncl,
     required this.hasImage,
+    required this.labels,
+    this.weight,
+    this.volume,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1032,6 +1130,15 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
     map['uom'] = Variable<String>(uom);
     map['price_incl'] = Variable<double>(priceIncl);
     map['has_image'] = Variable<bool>(hasImage);
+    {
+      map['labels'] = Variable<String>($ProductsTable.$converterlabels.toSql(labels));
+    }
+    if (!nullToAbsent || weight != null) {
+      map['weight'] = Variable<double>(weight);
+    }
+    if (!nullToAbsent || volume != null) {
+      map['volume'] = Variable<double>(volume);
+    }
     return map;
   }
 
@@ -1044,6 +1151,9 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
       uom: Value(uom),
       priceIncl: Value(priceIncl),
       hasImage: Value(hasImage),
+      labels: Value(labels),
+      weight: weight == null && nullToAbsent ? const Value.absent() : Value(weight),
+      volume: volume == null && nullToAbsent ? const Value.absent() : Value(volume),
     );
   }
 
@@ -1057,6 +1167,9 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
       uom: serializer.fromJson<String>(json['uom']),
       priceIncl: serializer.fromJson<double>(json['priceIncl']),
       hasImage: serializer.fromJson<bool>(json['hasImage']),
+      labels: serializer.fromJson<Set<ProductLabel>>(json['labels']),
+      weight: serializer.fromJson<double?>(json['weight']),
+      volume: serializer.fromJson<double?>(json['volume']),
     );
   }
   @override
@@ -1070,6 +1183,9 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
       'uom': serializer.toJson<String>(uom),
       'priceIncl': serializer.toJson<double>(priceIncl),
       'hasImage': serializer.toJson<bool>(hasImage),
+      'labels': serializer.toJson<Set<ProductLabel>>(labels),
+      'weight': serializer.toJson<double?>(weight),
+      'volume': serializer.toJson<double?>(volume),
     };
   }
 
@@ -1081,6 +1197,9 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
     String? uom,
     double? priceIncl,
     bool? hasImage,
+    Set<ProductLabel>? labels,
+    Value<double?> weight = const Value.absent(),
+    Value<double?> volume = const Value.absent(),
   }) => ProductRow(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -1089,6 +1208,9 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
     uom: uom ?? this.uom,
     priceIncl: priceIncl ?? this.priceIncl,
     hasImage: hasImage ?? this.hasImage,
+    labels: labels ?? this.labels,
+    weight: weight.present ? weight.value : this.weight,
+    volume: volume.present ? volume.value : this.volume,
   );
   ProductRow copyWithCompanion(ProductsCompanion data) {
     return ProductRow(
@@ -1099,6 +1221,9 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
       uom: data.uom.present ? data.uom.value : this.uom,
       priceIncl: data.priceIncl.present ? data.priceIncl.value : this.priceIncl,
       hasImage: data.hasImage.present ? data.hasImage.value : this.hasImage,
+      labels: data.labels.present ? data.labels.value : this.labels,
+      weight: data.weight.present ? data.weight.value : this.weight,
+      volume: data.volume.present ? data.volume.value : this.volume,
     );
   }
 
@@ -1111,13 +1236,16 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
           ..write('category: $category, ')
           ..write('uom: $uom, ')
           ..write('priceIncl: $priceIncl, ')
-          ..write('hasImage: $hasImage')
+          ..write('hasImage: $hasImage, ')
+          ..write('labels: $labels, ')
+          ..write('weight: $weight, ')
+          ..write('volume: $volume')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, name, barcode, category, uom, priceIncl, hasImage);
+  int get hashCode => Object.hash(id, name, barcode, category, uom, priceIncl, hasImage, labels, weight, volume);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -1128,7 +1256,10 @@ class ProductRow extends DataClass implements Insertable<ProductRow> {
           other.category == this.category &&
           other.uom == this.uom &&
           other.priceIncl == this.priceIncl &&
-          other.hasImage == this.hasImage);
+          other.hasImage == this.hasImage &&
+          other.labels == this.labels &&
+          other.weight == this.weight &&
+          other.volume == this.volume);
 }
 
 class ProductsCompanion extends UpdateCompanion<ProductRow> {
@@ -1139,6 +1270,9 @@ class ProductsCompanion extends UpdateCompanion<ProductRow> {
   final Value<String> uom;
   final Value<double> priceIncl;
   final Value<bool> hasImage;
+  final Value<Set<ProductLabel>> labels;
+  final Value<double?> weight;
+  final Value<double?> volume;
   const ProductsCompanion({
     this.id = const Value.absent(),
     this.name = const Value.absent(),
@@ -1147,6 +1281,9 @@ class ProductsCompanion extends UpdateCompanion<ProductRow> {
     this.uom = const Value.absent(),
     this.priceIncl = const Value.absent(),
     this.hasImage = const Value.absent(),
+    this.labels = const Value.absent(),
+    this.weight = const Value.absent(),
+    this.volume = const Value.absent(),
   });
   ProductsCompanion.insert({
     this.id = const Value.absent(),
@@ -1156,6 +1293,9 @@ class ProductsCompanion extends UpdateCompanion<ProductRow> {
     required String uom,
     required double priceIncl,
     this.hasImage = const Value.absent(),
+    this.labels = const Value.absent(),
+    this.weight = const Value.absent(),
+    this.volume = const Value.absent(),
   }) : name = Value(name),
        category = Value(category),
        uom = Value(uom),
@@ -1168,6 +1308,9 @@ class ProductsCompanion extends UpdateCompanion<ProductRow> {
     Expression<String>? uom,
     Expression<double>? priceIncl,
     Expression<bool>? hasImage,
+    Expression<String>? labels,
+    Expression<double>? weight,
+    Expression<double>? volume,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -1177,6 +1320,9 @@ class ProductsCompanion extends UpdateCompanion<ProductRow> {
       if (uom != null) 'uom': uom,
       if (priceIncl != null) 'price_incl': priceIncl,
       if (hasImage != null) 'has_image': hasImage,
+      if (labels != null) 'labels': labels,
+      if (weight != null) 'weight': weight,
+      if (volume != null) 'volume': volume,
     });
   }
 
@@ -1188,6 +1334,9 @@ class ProductsCompanion extends UpdateCompanion<ProductRow> {
     Value<String>? uom,
     Value<double>? priceIncl,
     Value<bool>? hasImage,
+    Value<Set<ProductLabel>>? labels,
+    Value<double?>? weight,
+    Value<double?>? volume,
   }) {
     return ProductsCompanion(
       id: id ?? this.id,
@@ -1197,6 +1346,9 @@ class ProductsCompanion extends UpdateCompanion<ProductRow> {
       uom: uom ?? this.uom,
       priceIncl: priceIncl ?? this.priceIncl,
       hasImage: hasImage ?? this.hasImage,
+      labels: labels ?? this.labels,
+      weight: weight ?? this.weight,
+      volume: volume ?? this.volume,
     );
   }
 
@@ -1224,6 +1376,15 @@ class ProductsCompanion extends UpdateCompanion<ProductRow> {
     if (hasImage.present) {
       map['has_image'] = Variable<bool>(hasImage.value);
     }
+    if (labels.present) {
+      map['labels'] = Variable<String>($ProductsTable.$converterlabels.toSql(labels.value));
+    }
+    if (weight.present) {
+      map['weight'] = Variable<double>(weight.value);
+    }
+    if (volume.present) {
+      map['volume'] = Variable<double>(volume.value);
+    }
     return map;
   }
 
@@ -1236,7 +1397,10 @@ class ProductsCompanion extends UpdateCompanion<ProductRow> {
           ..write('category: $category, ')
           ..write('uom: $uom, ')
           ..write('priceIncl: $priceIncl, ')
-          ..write('hasImage: $hasImage')
+          ..write('hasImage: $hasImage, ')
+          ..write('labels: $labels, ')
+          ..write('weight: $weight, ')
+          ..write('volume: $volume')
           ..write(')'))
         .toString();
   }
@@ -1804,6 +1968,7 @@ typedef $$PurchaseLinesTableCreateCompanionBuilder =
       Value<String?> orderRef,
       Value<String?> buyer,
       Value<String?> category,
+      Value<Set<ProductLabel>?> labels,
     });
 typedef $$PurchaseLinesTableUpdateCompanionBuilder =
     PurchaseLinesCompanion Function({
@@ -1819,6 +1984,7 @@ typedef $$PurchaseLinesTableUpdateCompanionBuilder =
       Value<String?> orderRef,
       Value<String?> buyer,
       Value<String?> category,
+      Value<Set<ProductLabel>?> labels,
     });
 
 class $$PurchaseLinesTableFilterComposer extends Composer<_$AppDatabase, $PurchaseLinesTable> {
@@ -1861,6 +2027,9 @@ class $$PurchaseLinesTableFilterComposer extends Composer<_$AppDatabase, $Purcha
 
   ColumnFilters<String> get category =>
       $composableBuilder(column: $table.category, builder: (column) => ColumnFilters(column));
+
+  ColumnWithTypeConverterFilters<Set<ProductLabel>?, Set<ProductLabel>, String> get labels =>
+      $composableBuilder(column: $table.labels, builder: (column) => ColumnWithTypeConverterFilters(column));
 }
 
 class $$PurchaseLinesTableOrderingComposer extends Composer<_$AppDatabase, $PurchaseLinesTable> {
@@ -1905,6 +2074,9 @@ class $$PurchaseLinesTableOrderingComposer extends Composer<_$AppDatabase, $Purc
 
   ColumnOrderings<String> get category =>
       $composableBuilder(column: $table.category, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get labels =>
+      $composableBuilder(column: $table.labels, builder: (column) => ColumnOrderings(column));
 }
 
 class $$PurchaseLinesTableAnnotationComposer extends Composer<_$AppDatabase, $PurchaseLinesTable> {
@@ -1939,6 +2111,9 @@ class $$PurchaseLinesTableAnnotationComposer extends Composer<_$AppDatabase, $Pu
   GeneratedColumn<String> get buyer => $composableBuilder(column: $table.buyer, builder: (column) => column);
 
   GeneratedColumn<String> get category => $composableBuilder(column: $table.category, builder: (column) => column);
+
+  GeneratedColumnWithTypeConverter<Set<ProductLabel>?, String> get labels =>
+      $composableBuilder(column: $table.labels, builder: (column) => column);
 }
 
 class $$PurchaseLinesTableTableManager
@@ -1978,6 +2153,7 @@ class $$PurchaseLinesTableTableManager
                 Value<String?> orderRef = const Value.absent(),
                 Value<String?> buyer = const Value.absent(),
                 Value<String?> category = const Value.absent(),
+                Value<Set<ProductLabel>?> labels = const Value.absent(),
               }) => PurchaseLinesCompanion(
                 id: id,
                 orderId: orderId,
@@ -1991,6 +2167,7 @@ class $$PurchaseLinesTableTableManager
                 orderRef: orderRef,
                 buyer: buyer,
                 category: category,
+                labels: labels,
               ),
           createCompanionCallback:
               ({
@@ -2006,6 +2183,7 @@ class $$PurchaseLinesTableTableManager
                 Value<String?> orderRef = const Value.absent(),
                 Value<String?> buyer = const Value.absent(),
                 Value<String?> category = const Value.absent(),
+                Value<Set<ProductLabel>?> labels = const Value.absent(),
               }) => PurchaseLinesCompanion.insert(
                 id: id,
                 orderId: orderId,
@@ -2019,6 +2197,7 @@ class $$PurchaseLinesTableTableManager
                 orderRef: orderRef,
                 buyer: buyer,
                 category: category,
+                labels: labels,
               ),
           withReferenceMapper: (p0) => p0
               .map(
@@ -2254,6 +2433,9 @@ typedef $$ProductsTableCreateCompanionBuilder =
       required String uom,
       required double priceIncl,
       Value<bool> hasImage,
+      Value<Set<ProductLabel>> labels,
+      Value<double?> weight,
+      Value<double?> volume,
     });
 typedef $$ProductsTableUpdateCompanionBuilder =
     ProductsCompanion Function({
@@ -2264,6 +2446,9 @@ typedef $$ProductsTableUpdateCompanionBuilder =
       Value<String> uom,
       Value<double> priceIncl,
       Value<bool> hasImage,
+      Value<Set<ProductLabel>> labels,
+      Value<double?> weight,
+      Value<double?> volume,
     });
 
 class $$ProductsTableFilterComposer extends Composer<_$AppDatabase, $ProductsTable> {
@@ -2291,6 +2476,15 @@ class $$ProductsTableFilterComposer extends Composer<_$AppDatabase, $ProductsTab
 
   ColumnFilters<bool> get hasImage =>
       $composableBuilder(column: $table.hasImage, builder: (column) => ColumnFilters(column));
+
+  ColumnWithTypeConverterFilters<Set<ProductLabel>, Set<ProductLabel>, String> get labels =>
+      $composableBuilder(column: $table.labels, builder: (column) => ColumnWithTypeConverterFilters(column));
+
+  ColumnFilters<double> get weight =>
+      $composableBuilder(column: $table.weight, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<double> get volume =>
+      $composableBuilder(column: $table.volume, builder: (column) => ColumnFilters(column));
 }
 
 class $$ProductsTableOrderingComposer extends Composer<_$AppDatabase, $ProductsTable> {
@@ -2320,6 +2514,15 @@ class $$ProductsTableOrderingComposer extends Composer<_$AppDatabase, $ProductsT
 
   ColumnOrderings<bool> get hasImage =>
       $composableBuilder(column: $table.hasImage, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get labels =>
+      $composableBuilder(column: $table.labels, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<double> get weight =>
+      $composableBuilder(column: $table.weight, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<double> get volume =>
+      $composableBuilder(column: $table.volume, builder: (column) => ColumnOrderings(column));
 }
 
 class $$ProductsTableAnnotationComposer extends Composer<_$AppDatabase, $ProductsTable> {
@@ -2343,6 +2546,13 @@ class $$ProductsTableAnnotationComposer extends Composer<_$AppDatabase, $Product
   GeneratedColumn<double> get priceIncl => $composableBuilder(column: $table.priceIncl, builder: (column) => column);
 
   GeneratedColumn<bool> get hasImage => $composableBuilder(column: $table.hasImage, builder: (column) => column);
+
+  GeneratedColumnWithTypeConverter<Set<ProductLabel>, String> get labels =>
+      $composableBuilder(column: $table.labels, builder: (column) => column);
+
+  GeneratedColumn<double> get weight => $composableBuilder(column: $table.weight, builder: (column) => column);
+
+  GeneratedColumn<double> get volume => $composableBuilder(column: $table.volume, builder: (column) => column);
 }
 
 class $$ProductsTableTableManager
@@ -2377,6 +2587,9 @@ class $$ProductsTableTableManager
                 Value<String> uom = const Value.absent(),
                 Value<double> priceIncl = const Value.absent(),
                 Value<bool> hasImage = const Value.absent(),
+                Value<Set<ProductLabel>> labels = const Value.absent(),
+                Value<double?> weight = const Value.absent(),
+                Value<double?> volume = const Value.absent(),
               }) => ProductsCompanion(
                 id: id,
                 name: name,
@@ -2385,6 +2598,9 @@ class $$ProductsTableTableManager
                 uom: uom,
                 priceIncl: priceIncl,
                 hasImage: hasImage,
+                labels: labels,
+                weight: weight,
+                volume: volume,
               ),
           createCompanionCallback:
               ({
@@ -2395,6 +2611,9 @@ class $$ProductsTableTableManager
                 required String uom,
                 required double priceIncl,
                 Value<bool> hasImage = const Value.absent(),
+                Value<Set<ProductLabel>> labels = const Value.absent(),
+                Value<double?> weight = const Value.absent(),
+                Value<double?> volume = const Value.absent(),
               }) => ProductsCompanion.insert(
                 id: id,
                 name: name,
@@ -2403,6 +2622,9 @@ class $$ProductsTableTableManager
                 uom: uom,
                 priceIncl: priceIncl,
                 hasImage: hasImage,
+                labels: labels,
+                weight: weight,
+                volume: volume,
               ),
           withReferenceMapper: (p0) => p0
               .map(

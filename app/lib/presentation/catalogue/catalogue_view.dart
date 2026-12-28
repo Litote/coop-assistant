@@ -1,6 +1,8 @@
 import 'package:coop_assistant/domain/model/product.dart';
+import 'package:coop_assistant/domain/prices/reference_price.dart';
 import 'package:coop_assistant/domain/shopping/shopping_list.dart';
 import 'package:coop_assistant/presentation/catalogue/catalogue_cubit.dart';
+import 'package:coop_assistant/presentation/common/label_badges.dart';
 import 'package:coop_assistant/presentation/common/messages.dart';
 import 'package:coop_assistant/presentation/common/product_image.dart';
 import 'package:coop_assistant/presentation/shopping/add_to_list.dart';
@@ -30,14 +32,7 @@ class CatalogueView extends StatelessWidget {
                   actions: [TextButton(onPressed: cubit.refresh, child: const Text('Réessayer'))],
                 ),
               _searchBar(state, cubit),
-              if (state.category case final category?)
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: InputChip(label: Text(category), onDeleted: () => cubit.selectCategory(null)),
-                  ),
-                ),
+              if (state.category != null || state.availableLabels.isNotEmpty) _filters(state, cubit),
               Expanded(
                 child: products.isEmpty
                     ? _empty(state)
@@ -87,10 +82,44 @@ class CatalogueView extends StatelessWidget {
     ),
   );
 
+  Widget _filters(CatalogueState state, CatalogueCubit cubit) => Align(
+    alignment: Alignment.centerLeft,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Wrap(
+        spacing: 8,
+        children: [
+          for (final label in state.availableLabels)
+            FilterChip(
+              avatar: Icon(labelIcon(label)),
+              label: Text(labelName(label)),
+              selected: state.labels.contains(label),
+              onSelected: (_) => cubit.toggleLabel(label),
+            ),
+          if (state.category case final category?)
+            InputChip(label: Text(category), onDeleted: () => cubit.selectCategory(null)),
+        ],
+      ),
+    ),
+  );
+
+  Widget _productDetails(Product product) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text([product.category, ?_referencePrice(product)].join(' · ')),
+      if (product.labels.isNotEmpty) ...[const SizedBox(height: 4), LabelBadges(product.labels)],
+    ],
+  );
+
+  String? _referencePrice(Product product) => switch (referencePrice(product)) {
+    final reference? => referencePriceLabel(reference),
+    null => null,
+  };
+
   Widget _productTile(BuildContext context, Product product) => ListTile(
     leading: ProductImage(productId: product.id, hasImage: product.hasImage, size: 48),
     title: Text(product.name),
-    subtitle: Text(product.category),
+    subtitle: _productDetails(product),
     contentPadding: const EdgeInsets.only(left: 16, right: 4),
     trailing: Row(
       mainAxisSize: MainAxisSize.min,

@@ -31,19 +31,34 @@ class ProductRepository {
       );
 
   /// Fetches what changed in the catalogue since the last sync. Each page is
-  /// stored together with its cursor, so an interrupted sync resumes.
+  /// stored together with its cursor, so an interrupted sync resumes. A sync from
+  /// scratch lists the catalogue only: what it did not bring is dropped.
   Future<void> sync(Session session) async {
     var cursor = (await (_db.select(
       _db.syncCursors,
     )..where((row) => row.feed.equals(_feed))).getSingleOrNull())?.cursor;
+    final served = cursor == null ? <int>{} : null;
     var hasMore = true;
     while (hasMore) {
       final page = await _api.products(session, cursor: cursor);
       cursor = page.nextCursor;
       hasMore = page.hasMore;
       await _db.transaction(() => _store(page));
+      served?.addAll(page.products.map((product) => product.id));
+    }
+    if (served != null) {
+      await _dropAllBut(served);
     }
   }
+
+  Future<void> _dropAllBut(Set<int> served) => _db.transaction(() async {
+    final cached = await _db.select(_db.products).map((row) => row.id).get();
+    await _db.batch((batch) {
+      for (final id in cached.toSet().difference(served)) {
+        batch.deleteWhere(_db.products, (row) => row.id.equals(id));
+      }
+    });
+  });
 
   Future<void> _store(ProductPage page) async {
     final ids = [for (final product in page.products) product.id];
@@ -63,6 +78,9 @@ class ProductRepository {
               uom: product.uom,
               priceIncl: product.priceIncl,
               hasImage: Value(product.hasImage),
+              labels: Value(product.labels),
+              weight: Value(product.weight),
+              volume: Value(product.volume),
             ),
         ])
         // A price point is recorded when a product appears and whenever its price moves.
@@ -93,5 +111,8 @@ class ProductRepository {
     uom: row.uom,
     priceIncl: row.priceIncl,
     hasImage: row.hasImage,
+    labels: row.labels,
+    weight: row.weight,
+    volume: row.volume,
   );
 }

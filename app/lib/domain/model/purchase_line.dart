@@ -1,3 +1,5 @@
+import 'package:coop_assistant/domain/model/product_label.dart';
+
 /// One line of a point-of-sale ticket, as served by the cooperative's Odoo.
 class PurchaseLine {
   const PurchaseLine({
@@ -13,6 +15,7 @@ class PurchaseLine {
     this.orderRef,
     this.buyer,
     this.category,
+    this.labels,
   });
 
   final int id;
@@ -42,4 +45,7 @@ class PurchaseLine {
   /// The product's category, as the catalogue gives it, even once the product
   /// is no longer sold; `null` from an older server.
   final String? category;
+
+  /// The product's labels as they are now; `null` from an older server.
+  final Set<ProductLabel>? labels;
 }

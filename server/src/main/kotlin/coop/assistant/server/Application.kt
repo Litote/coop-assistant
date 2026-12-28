@@ -64,10 +64,10 @@ class Services(
 ) {
     val authenticator = Authenticator(odoo, store, LoginThrottle(clock), clock, config.limits, mailer)
     val members = MemberService(store, clock)
-    val purchases = PurchaseService(odoo, store, clock, config.limits)
+    val purchases = PurchaseService(odoo, store, clock, config.limits, config.labels)
     val ranking = RankingService(odoo, store, clock, config.limits)
     val shifts = ShiftService(odoo, clock)
-    val catalogue = CatalogueService(odoo, clock, config.limits)
+    val catalogue = CatalogueService(odoo, clock, config.limits, config.labels)
     val images = ProductImages(odoo, config.filestoreDir, config.imageCacheDir)
 }
 

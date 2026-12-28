@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:coop_assistant/domain/model/product.dart';
+import 'package:coop_assistant/domain/model/product_label.dart';
 import 'package:coop_assistant/domain/model/purchase_line.dart';
 import 'package:coop_assistant/domain/orders/orders.dart';
 
@@ -40,6 +41,7 @@ class MonthStats {
     required this.itemCount,
     required this.byCategory,
     required this.byProduct,
+    this.byLabel = const {},
     this.previousTotal,
   });
 
@@ -61,6 +63,12 @@ class MonthStats {
   /// Most spent first.
   final List<SpendingShare> byProduct;
 
+  /// Spent on the products of each label; one with several counts in each.
+  final Map<ProductLabel, double> byLabel;
+
+  /// Part of the month's spending that went to [label], between 0 and 1.
+  double labelShare(ProductLabel label) => total > 0 ? ((byLabel[label] ?? 0) / total).clamp(0, 1).toDouble() : 0;
+
   double get averageBasket => orderCount == 0 ? 0 : total / orderCount;
 
   /// Change from the month before (0.12 for +12 %); `null` without a month before.
@@ -75,6 +83,10 @@ class MonthStats {
 String categoryOfLine(PurchaseLine line, Map<int, String> categoryOf) =>
     line.category ?? categoryOf[line.productId] ?? otherCategory;
 
+/// The labels of [line]: those the server sent with it, else the catalogue's ([labelsOf]).
+Set<ProductLabel> labelsOfLine(PurchaseLine line, Map<int, Set<ProductLabel>> labelsOf) =>
+    line.labels ?? labelsOf[line.productId] ?? const {};
+
 /// [orders] reduced to their lines of [category]; tickets without any are left out.
 List<Order> ordersInCategory(List<Order> orders, String category, Map<int, String> categoryOf) => [
   for (final order in orders)
@@ -84,18 +96,27 @@ List<Order> ordersInCategory(List<Order> orders, String category, Map<int, Strin
 ];
 
 /// The statistics of [month] among [orders]; [categoryOf] gives each catalogue
-/// product's category (see [categoryOfLine]).
-MonthStats monthStats(List<Order> orders, DateTime month, Map<int, String> categoryOf) {
+/// product's category (see [categoryOfLine]), [labelsOf] its labels (see [labelsOfLine]).
+MonthStats monthStats(
+  List<Order> orders,
+  DateTime month,
+  Map<int, String> categoryOf, {
+  Map<int, Set<ProductLabel>> labelsOf = const {},
+}) {
   final months = {for (final group in ordersByMonth(orders)) group.month: group};
   final current = months[month]?.orders ?? const <Order>[];
   final previous = months[DateTime(month.year, month.month - 1)];
 
   final total = current.fold<double>(0, (sum, order) => sum + order.total);
   final byCategory = <String, double>{};
+  final byLabel = <ProductLabel, double>{};
   final byProduct = <int, ({String name, String uom, double amount, double quantity})>{};
   for (final line in current.expand((order) => order.lines)) {
     final category = categoryOfLine(line, categoryOf);
     byCategory[category] = (byCategory[category] ?? 0) + line.totalIncl;
+    for (final label in labelsOfLine(line, labelsOf)) {
+      byLabel[label] = (byLabel[label] ?? 0) + line.totalIncl;
+    }
     final product = byProduct[line.productId];
     byProduct[line.productId] = (
       name: product?.name ?? line.productName,
@@ -117,6 +138,7 @@ MonthStats monthStats(List<Order> orders, DateTime month, Map<int, String> categ
     orderCount: current.length,
     itemCount: current.fold(0, (sum, order) => sum + order.itemCount),
     previousTotal: previous?.total,
+    byLabel: byLabel,
     byCategory: [
       for (final MapEntry(key: label, value: amount) in byCategory.entries)
         if (amount > 0) SpendingShare(label: label, amount: amount, share: share(amount)),

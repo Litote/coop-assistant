@@ -1,4 +1,6 @@
 import 'package:coop_assistant/data/network/coop_api.dart';
+import 'package:coop_assistant/domain/model/product_label.dart';
+import 'package:coop_assistant/domain/prices/reference_price.dart';
 import 'package:coop_assistant/domain/shifts/member_shifts.dart';
 import 'package:coop_assistant/domain/shopping/shopping_list.dart';
 import 'package:intl/intl.dart';
@@ -35,6 +37,15 @@ String priceLabel(double amount) => _priceFormat.format(amount);
 /// "4,90 €" — per unit of measure when the product is not sold by the piece.
 String unitPriceLabel(double price, String uom) =>
     isPieceUnit(uom) ? _priceFormat.format(price) : '${_priceFormat.format(price)} / $uom';
+
+/// "19,60 € / kg", "2,06 € / L".
+String referencePriceLabel(ReferencePrice reference) => '${_priceFormat.format(reference.price)} / ${reference.unit}';
+
+/// "Bio", "Local".
+String labelName(ProductLabel label) => switch (label) {
+  ProductLabel.organic => 'Bio',
+  ProductLabel.local => 'Local',
+};
 
 /// "+0,40 €", "−0,30 €".
 String priceDeltaLabel(double delta) => '${delta < 0 ? '−' : '+'}${_priceFormat.format(delta.abs())}';

@@ -26,6 +26,7 @@ class TestProducts(CoopApiCase):
                 "taxes_id": False,
                 "categ_id": cls.category.id,
                 "image_1920": PIXEL,
+                "weight": 0.25,
             }
         )
         cls.carrots = cls.env["product.product"].create(
@@ -96,6 +97,9 @@ class TestProducts(CoopApiCase):
                 "price_incl": 4.5,
                 "has_image": True,
                 "active": True,
+                "labels": [],
+                "weight": 0.25,
+                "volume": None,
             },
         )
         carrots = next(product for product in products if product["id"] == self.carrots.id)
@@ -105,6 +109,30 @@ class TestProducts(CoopApiCase):
         self.coffee.pos_categ_ids = self.env["pos.category"].create({"name": "Petit-déjeuner"})
         coffee = next(product for product in self.all_products()[0] if product["id"] == self.coffee.id)
         self.assertEqual(coffee["category"], "Petit-déjeuner")
+
+    def served(self, product, cursor=None):
+        products = self.products(cursor)["products"] if cursor else self.all_products()[0]
+        return next(served for served in products if served["id"] == product.id)
+
+    def test_labels_come_from_the_product_tags(self):
+        tags = self.env["product.tag"].create([{"name": "Local"}, {"name": "bio"}, {"name": "Promo"}])
+        self.coffee.product_tag_ids = tags
+        self.assertEqual(self.served(self.coffee)["labels"], ["organic", "local"])
+        self.assertEqual(self.served(self.carrots)["labels"], [])
+        self.env["ir.config_parameter"].set_param("coop_shopping_api.local_tags", "Promo")
+        self.coffee.product_tag_ids = tags[2]
+        self.assertEqual(self.served(self.coffee)["labels"], ["local"])
+
+    def test_a_cursor_computed_for_other_labels_starts_over(self):
+        _products, cursor = self.all_products()
+        self.assertEqual(self.products(cursor)["products"], [])
+        self.env["ir.config_parameter"].set_param("coop_shopping_api.local_tags", "Coffee shop")
+        self.coffee.product_tag_ids = self.env["product.tag"].create({"name": "Coffee shop"})
+        self.assertEqual(self.served(self.coffee, cursor)["labels"], ["local"])
+
+    def test_volume_is_served_in_litres(self):
+        self.coffee.volume = 0.02  # m³
+        self.assertEqual(self.served(self.coffee)["volume"], 20)
 
     def test_price_includes_taxes(self):
         tax = self.env["account.tax"].create(

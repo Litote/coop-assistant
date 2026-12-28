@@ -31,6 +31,8 @@ App ──HTTPS──▶ Caddy ──▶ server 127.0.0.1:8080 ──SELECT─�
 | Shifts | Feature `shifts`, listed when the copy has `coop_shift`'s tables and the role may read them. The member's own only: registrations `open`, `draft` or `replacing`, and `waiting` ones offered for exchange; other `waiting` ones are covered by a leave and left out. Points are `final_standard_point` and `final_ftop_point`. The leave tables are not granted, and `vacation` and `exempted` are served alike. |
 | Names | `ir_translation` in the member's language, else the stored name. |
 | `price_incl` | The point of sale's pricelist fixed price for the product, else `list_price`, then Odoo 12's `compute_all` (percent, fixed, division, group taxes; included taxes; `include_base_amount`; per-tax or global rounding). Other pricelist rules are not applied: the server logs a warning at start-up if there are any. |
+| `labels` | `product_label` (module `coop_default_pricetag`), by name: `ORGANIC_LABELS` and `LOCAL_LABELS`. A label archived in Odoo still counts on the products that carry it. If the role may not read the label tables, a warning is logged and no label is served. |
+| `weight`, `volume` | The template's, converted to kilograms and litres from `weight_uom_id` and `volume_uom_id` (module `product_logistics_uom`; kilograms and litres when unset). |
 | Pictures | `image_variant`, else the template's `image`, from the filestore or the database, scaled to 256 px and cached on disk. |
 | Product variants | Names do not include the attribute values (the cooperative has no variants). |
 
@@ -44,9 +46,13 @@ App ──HTTPS──▶ Caddy ──▶ server 127.0.0.1:8080 ──SELECT─�
 | `IMAGE_CACHE_DIR` | Where resized pictures are kept (optional). |
 | `SERVER_HOST`, `SERVER_PORT` | Listening address, `127.0.0.1:8080` by default. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM` | Mailbox sending the login codes (port 465: SSL, other ports: STARTTLS; `MAIL_FROM` defaults to `SMTP_USER`). Unset: no code, the password alone gives a token. |
+| `ORGANIC_LABELS`, `LOCAL_LABELS` | Names of the Odoo product labels that mean organic, and local: comma separated, whatever the case. By default `Eurofeuille,EurofeuilleLogo,EuroLogo,EuroLogo_small` and `Local,Local_small`. |
 | `TRUSTED_PROXIES` | Peers whose `X-Forwarded-For` is believed, `127.0.0.1,0:0:0:0:0:0:0:1` by default. In Docker, set it to the address Caddy connects from (the bridge gateway), or every member would share the proxy's address in the login throttling. |
 
 ## Deployment
+
+When an upgrade reads new tables, run `deploy/grant-readonly.sql` again on the current copy
+(`restore-odoo-copy.sh` does it at each restore).
 
 On the server that already runs Metabase behind Caddy:
 
@@ -106,7 +112,7 @@ filestore read-only and set `ODOO_FILESTORE_DIR`.
 The fixture [`src/test/resources/odoo12-fixture.sql`](src/test/resources/odoo12-fixture.sql)
 is written by a real Odoo 12: [`odoo12-fixture/make-fixture.sh`](odoo12-fixture/make-fixture.sh)
 seeds one (members, households, taxes of every kind, a fixed-price pricelist rule,
-tickets, pictures), records the prices Odoo itself computes, and dumps the tables the
+labels, tickets, pictures), records the prices Odoo itself computes, and dumps the tables the
 server reads.
 
 To check the server against a restored copy of the real database (prints totals and
