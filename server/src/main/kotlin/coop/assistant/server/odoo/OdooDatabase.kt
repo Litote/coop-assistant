@@ -164,7 +164,7 @@ class OdooDatabase(
                 log.warn("Odoo database unavailable: {}", e.message)
                 throw unavailable()
             }
-        if (version == null || !version.startsWith("12.0.")) {
+        if (!version.orEmpty().startsWith("12.0.")) {
             log.error("Unsupported Odoo database: base module version {}", version)
             throw unavailable()
         }
