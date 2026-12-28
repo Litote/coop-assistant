@@ -55,8 +55,9 @@ updates:
       - app
 
   # ── Firebase CLI (android-distribution workflow) ────────────────────────────
+  # Kept out of .github/: Dependabot refuses to open npm pull requests that change files there
   - package-ecosystem: npm
-    directory: /.github/firebase-tools
+    directory: /ci/firebase-tools
     schedule:
       interval: weekly
       day: monday
