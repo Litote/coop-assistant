@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:coop_assistant/data/repositories/product_repository.dart';
 import 'package:coop_assistant/data/repositories/purchase_repository.dart';
+import 'package:coop_assistant/domain/model/product.dart';
 import 'package:coop_assistant/domain/model/product_label.dart';
+import 'package:coop_assistant/domain/model/purchase_line.dart';
 import 'package:coop_assistant/domain/orders/month_stats.dart';
 import 'package:coop_assistant/domain/orders/orders.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -96,30 +98,31 @@ class MonthStatsCubit extends Cubit<MonthStatsState> {
     required ProductRepository products,
     String? category,
   }) : super(MonthStatsState(month: DateTime(month.year, month.month), category: category)) {
-    _subscriptions = [
-      purchases.watchLines().listen((lines) {
-        if (!isClosed) {
-          emit(state.copyWith(orders: ordersOf(lines), loaded: true));
-        }
-      }),
-      products.watchProducts().listen((catalogue) {
-        if (!isClosed) {
-          emit(
-            state.copyWith(
-              categoryOf: {for (final product in catalogue) product.id: product.category},
-              labelsOf: {for (final product in catalogue) product.id: product.labels},
-              productsWithImage: {
-                for (final product in catalogue)
-                  if (product.hasImage) product.id,
-              },
-            ),
-          );
-        }
-      }),
-    ];
+    _subscriptions = [purchases.watchLines().listen(_showPurchases), products.watchProducts().listen(_showCatalogue)];
   }
 
   late final List<StreamSubscription<Object?>> _subscriptions;
+
+  void _showPurchases(List<PurchaseLine> lines) {
+    if (!isClosed) {
+      emit(state.copyWith(orders: ordersOf(lines), loaded: true));
+    }
+  }
+
+  void _showCatalogue(List<Product> catalogue) {
+    if (!isClosed) {
+      emit(
+        state.copyWith(
+          categoryOf: {for (final product in catalogue) product.id: product.category},
+          labelsOf: {for (final product in catalogue) product.id: product.labels},
+          productsWithImage: {
+            for (final product in catalogue)
+              if (product.hasImage) product.id,
+          },
+        ),
+      );
+    }
+  }
 
   void showMonth(DateTime month) => emit(state.copyWith(month: DateTime(month.year, month.month)));
 

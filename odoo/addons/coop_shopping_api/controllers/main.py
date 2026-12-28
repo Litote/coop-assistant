@@ -18,6 +18,7 @@ PRODUCT_PAGE_SIZE = 500
 PAID_STATES = ("paid", "done", "invoiced")
 MAX_DEVICE_NAME = 60
 PRODUCT_MODEL = "product.product"
+TEMPLATE_MODEL = "product.template"
 # A record written by a transaction still open when a sync runs carries a write
 # date older than the cursor that sync hands out, and would never be served.
 # Final cursors therefore never point closer to "now" than this margin: recent
@@ -287,7 +288,7 @@ class CoopShoppingApi(http.Controller):
             after, bootstrap_start = _START, None
         company = request.env.company
         request.env[PRODUCT_MODEL].flush_model()
-        request.env["product.template"].flush_model()
+        request.env[TEMPLATE_MODEL].flush_model()
         # Keyed on the latest of the variant's and the template's write date: the
         # name and the price live on the template. A first sync (all its pages)
         # lists the catalogue only; afterwards, products that left the catalogue
@@ -374,7 +375,7 @@ class CoopShoppingApi(http.Controller):
         return {
             product.id
             for product in products
-            if (PRODUCT_MODEL, product.id) in pictured or ("product.template", product.product_tmpl_id.id) in pictured
+            if (PRODUCT_MODEL, product.id) in pictured or (TEMPLATE_MODEL, product.product_tmpl_id.id) in pictured
         }
 
     @staticmethod
@@ -383,7 +384,7 @@ class CoopShoppingApi(http.Controller):
 
         Odoo holds them in the units chosen in its settings (kg or lb, m³ or ft³).
         """
-        template = request.env["product.template"].sudo()
+        template = request.env[TEMPLATE_MODEL].sudo()
         weight = template._get_weight_uom_id_from_ir_config_parameter()._compute_quantity(
             product.weight, request.env.ref("uom.product_uom_kgm").sudo(), round=False
         )
