@@ -131,4 +131,16 @@ void main() {
     // Usually 1.5: rounded up to whole pieces.
     expect((item.productId, item.name, item.uom, item.quantity), (1, 'Coffee', 'Units', 2.0));
   });
+
+  test('a product that left the catalogue is not put on the list', () {
+    final suggestions = _suggest([
+      for (final daysAgo in [29, 22, 15, 8]) ...[_line(daysAgo), _line(daysAgo, productId: 2, name: 'Tea')],
+    ]);
+    List<int> due(Set<int> catalogueIds) => [
+      for (final item in dueItems(suggestions, catalogueIds: catalogueIds)) item.productId,
+    ];
+
+    expect(due({2, 3}), [2]);
+    expect(due(const {}), unorderedEquals([1, 2]), reason: 'catalogue not known yet');
+  });
 }

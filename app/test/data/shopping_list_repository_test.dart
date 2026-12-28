@@ -45,23 +45,35 @@ void main() {
     expect(await lines(), [('Café', 5, 1.0, true), ('Café', 5, 1.0, false)]);
   });
 
-  test('adding several products skips those already to buy, and can be undone', () async {
+  group('adding several products', () {
     const products = [
       ReorderItem(productId: 5, name: 'Café', uom: 'Units', quantity: 2),
       ReorderItem(productId: 7, name: 'Carottes', uom: 'kg', quantity: 0.8),
       ReorderItem(productId: 8, name: 'Riz', uom: 'Units', quantity: 1),
     ];
-    await repository.addProduct(productId: 5, label: 'Café', quantity: 1);
-    await repository.addProduct(productId: 7, label: 'Carottes', quantity: 0.5);
-    await repository.setChecked((await items()).last.id, checked: true);
-    final before = await lines();
 
-    final added = await repository.addMissingProducts(products);
-    expect(await lines(), [...before, ('Carottes', 7, 0.8, false), ('Riz', 8, 1.0, false)]);
-    expect(await repository.addMissingProducts(products), isEmpty);
+    test('skips those already to buy or in the basket, and can be undone', () async {
+      await repository.addProduct(productId: 5, label: 'Café', quantity: 1);
+      await repository.addProduct(productId: 7, label: 'Carottes', quantity: 0.5);
+      await repository.setChecked((await items()).last.id, checked: true);
+      final before = await lines();
 
-    await repository.removeAll(added);
-    expect(await lines(), before);
+      final added = await repository.addMissingProducts(products);
+      expect(await lines(), [...before, ('Riz', 8, 1.0, false)]);
+      expect(await repository.addMissingProducts(products), isEmpty);
+
+      await repository.removeUntouched(added);
+      expect(await lines(), before);
+    });
+
+    test('undoing keeps the lines put in the basket or resized since', () async {
+      final added = await repository.addMissingProducts(products);
+      await repository.setChecked(added[0].id, checked: true);
+      await repository.setQuantity(added[2].id, 3);
+
+      await repository.removeUntouched(added);
+      expect(await lines(), [('Café', 5, 2.0, true), ('Riz', 8, 3.0, false)]);
+    });
   });
 
   test('the same free text, whatever its case, is counted once more; blank text is ignored', () async {

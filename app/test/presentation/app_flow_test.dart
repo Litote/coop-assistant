@@ -692,16 +692,32 @@ void main() {
       await pumpApp(tester);
       await openRebuyTab(tester);
 
+      // Pressing twice adds nothing more and keeps the way back.
+      await tap(tester, 'Ajouter le produit à racheter');
       await tap(tester, 'Ajouter le produit à racheter');
       expect(await stored(tester), [('Café moulu 250g', 1.0, false)]);
       expect(find.text('1 produit ajouté à la liste'), findsOneWidget);
       await tap(tester, 'Annuler');
       expect(await stored(tester), isEmpty);
 
+      // The way back does not stay for ever.
       await tap(tester, 'Ajouter le produit à racheter');
+      await tester.pump(const Duration(seconds: 6));
+      await settle(tester);
+      expect(find.text('Annuler'), findsNothing);
+
       await tap(tester, 'Ajouter le produit à racheter');
       expect(await stored(tester), [('Café moulu 250g', 1.0, false)]);
       expect(find.text('Ce produit est déjà dans votre liste'), findsOneWidget);
+    });
+
+    testWidgets('does not offer to add everything due when it is no longer sold', (tester) async {
+      serveCatalogue(api, [catalogue.last]);
+      await pumpApp(tester);
+      await openRebuyTab(tester);
+
+      expect(find.text('Café moulu 250g'), findsOneWidget);
+      expect(find.text('Ajouter le produit à racheter'), findsNothing);
     });
 
     testWidgets('quantities change by steps; the bin removes the line at once, with an undo', (tester) async {

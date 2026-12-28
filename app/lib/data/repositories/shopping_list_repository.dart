@@ -31,23 +31,28 @@ class ShoppingListRepository {
     ShoppingItemsCompanion.insert(productId: Value(productId), label: label, quantity: quantity),
   );
 
-  /// Puts on the list those of [items] that are not already there to buy, and
-  /// returns the ids of the lines added (see [removeAll]).
-  Future<List<int>> addMissingProducts(Iterable<ReorderItem> items) => _db.transaction(() async {
-    final toBuy = await (_db.select(_db.shoppingItems)..where((row) => row.checked.equals(false))).get();
-    final listed = {for (final row in toBuy) row.productId};
+  /// Puts on the list those of [items] that are not already there, to buy or in
+  /// the basket, and returns the lines added (see [removeUntouched]).
+  Future<List<ShoppingItem>> addMissingProducts(Iterable<ReorderItem> items) => _db.transaction(() async {
+    final listed = {for (final row in await _db.select(_db.shoppingItems).get()) row.productId};
     return [
       for (final item in items)
         if (listed.add(item.productId))
-          await _db
-              .into(_db.shoppingItems)
-              .insert(
-                ShoppingItemsCompanion.insert(
-                  productId: Value(item.productId),
-                  label: item.name,
-                  quantity: item.quantity,
+          ShoppingItem(
+            id: await _db
+                .into(_db.shoppingItems)
+                .insert(
+                  ShoppingItemsCompanion.insert(
+                    productId: Value(item.productId),
+                    label: item.name,
+                    quantity: item.quantity,
+                  ),
                 ),
-              ),
+            productId: item.productId,
+            label: item.name,
+            quantity: item.quantity,
+            checked: false,
+          ),
     ];
   });
 
@@ -88,7 +93,15 @@ class ShoppingListRepository {
 
   Future<void> remove(int id) => (_db.delete(_db.shoppingItems)..where((row) => row.id.equals(id))).go();
 
-  Future<void> removeAll(Iterable<int> ids) => (_db.delete(_db.shoppingItems)..where((row) => row.id.isIn(ids))).go();
+  /// Undoes [addMissingProducts], except for the lines put in the basket or
+  /// whose quantity changed since.
+  Future<void> removeUntouched(Iterable<ShoppingItem> added) => _db.transaction(() async {
+    for (final item in added) {
+      await (_db.delete(
+        _db.shoppingItems,
+      )..where((row) => row.id.equals(item.id) & row.checked.equals(false) & row.quantity.equals(item.quantity))).go();
+    }
+  });
 
   /// Puts back a line [remove]d by mistake, as it was.
   Future<void> restore(ShoppingItem item) => _db

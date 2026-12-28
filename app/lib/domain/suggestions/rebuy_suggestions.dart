@@ -90,9 +90,11 @@ List<RebuySuggestion> rebuySuggestions(
 }
 
 /// What to put on the list to buy every product already due, at its usual quantity.
-List<ReorderItem> dueItems(Iterable<RebuySuggestion> suggestions) => [
+/// Those missing from [catalogueIds] are no longer sold and left out; an empty
+/// set means the catalogue is not known yet.
+List<ReorderItem> dueItems(Iterable<RebuySuggestion> suggestions, {Set<int> catalogueIds = const {}}) => [
   for (final suggestion in suggestions)
-    if (suggestion.status == RebuyStatus.due)
+    if (suggestion.status == RebuyStatus.due && (catalogueIds.isEmpty || catalogueIds.contains(suggestion.productId)))
       ReorderItem(
         productId: suggestion.productId,
         name: suggestion.productName,

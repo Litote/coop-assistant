@@ -117,6 +117,12 @@ bool isPieceUnit(String uom) {
 /// Pieces go one by one; anything measured (kg, L…) by tenths.
 double quantityStep(String uom) => isPieceUnit(uom) ? 1 : 0.1;
 
+/// A server that knows no category for a product leaves it blank.
+String _categoryOf(Product? product) => switch (product?.category.trim()) {
+  null || '' => otherCategory,
+  final category => category,
+};
+
 /// The list as shown: lines to buy first, each with the catalogue's current
 /// name and price.
 ShoppingListView shoppingListView(Iterable<ShoppingItem> items, Iterable<Product> catalogue) {
@@ -127,7 +133,7 @@ ShoppingListView shoppingListView(Iterable<ShoppingItem> items, Iterable<Product
         item: item,
         label: products[item.productId]?.name ?? item.label,
         uom: products[item.productId]?.uom ?? '',
-        category: products[item.productId]?.category ?? otherCategory,
+        category: _categoryOf(products[item.productId]),
         unitPrice: products[item.productId]?.priceIncl,
       ),
   ];

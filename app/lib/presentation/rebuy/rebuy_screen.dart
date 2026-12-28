@@ -1,7 +1,9 @@
 import 'package:coop_assistant/data/repositories/shopping_list_repository.dart';
+import 'package:coop_assistant/domain/model/product.dart';
 import 'package:coop_assistant/domain/orders/orders.dart';
 import 'package:coop_assistant/domain/shopping/shopping_list.dart';
 import 'package:coop_assistant/domain/suggestions/rebuy_suggestions.dart';
+import 'package:coop_assistant/presentation/catalogue/catalogue_cubit.dart';
 import 'package:coop_assistant/presentation/common/messages.dart';
 import 'package:coop_assistant/presentation/rebuy/consent_prompt.dart';
 import 'package:coop_assistant/presentation/rebuy/rebuy_cubit.dart';
@@ -45,7 +47,8 @@ class RebuyView extends StatelessWidget {
             : "Aucun achat trouvé pour l'instant. Les suggestions apparaîtront après quelques passages en caisse.",
       );
     }
-    final due = dueItems(state.suggestions);
+    final catalogue = context.select<CatalogueCubit, List<Product>>((cubit) => cubit.state.products);
+    final due = dueItems(state.suggestions, catalogueIds: {for (final product in catalogue) product.id});
     final headerCount = due.isEmpty ? 0 : 1;
     return RefreshIndicator(
       onRefresh: () => context.read<RebuyCubit>().refresh(),
@@ -67,47 +70,83 @@ class RebuyView extends StatelessWidget {
 }
 
 /// Puts every product due on the list at once, with a way back.
-class _AddDueButton extends StatelessWidget {
+class _AddDueButton extends StatefulWidget {
   const _AddDueButton(this.items);
 
   final List<ReorderItem> items;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.all(16),
-    child: FilledButton.tonalIcon(
-      onPressed: () => _addAll(context),
-      icon: const Icon(Icons.playlist_add),
-      label: Text(
-        items.length == 1 ? 'Ajouter le produit à racheter' : 'Ajouter les ${items.length} produits à racheter',
-      ),
-    ),
-  );
+  State<_AddDueButton> createState() => _AddDueButtonState();
+}
 
-  Future<void> _addAll(BuildContext context) async {
+class _AddDueButtonState extends State<_AddDueButton> {
+  var _adding = false;
+
+  /// The message offering to undo the last addition, while it is shown.
+  ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? _undo;
+
+  @override
+  Widget build(BuildContext context) {
+    final count = widget.items.length;
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: FilledButton.tonalIcon(
+        onPressed: _adding ? null : _addAll,
+        icon: const Icon(Icons.playlist_add),
+        label: Text(count == 1 ? 'Ajouter le produit à racheter' : 'Ajouter les $count produits à racheter'),
+      ),
+    );
+  }
+
+  Future<void> _addAll() async {
     final messenger = ScaffoldMessenger.of(context);
     final shoppingList = context.read<ShoppingListRepository>();
-    final added = await shoppingList.addMissingProducts(items);
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        added.isEmpty
-            ? SnackBar(
-                content: Text(
-                  items.length == 1
-                      ? 'Ce produit est déjà dans votre liste'
-                      : 'Ces produits sont déjà dans votre liste',
-                ),
-                duration: const Duration(seconds: 2),
-              )
-            : SnackBar(
-                content: Text(
-                  added.length == 1 ? '1 produit ajouté à la liste' : '${added.length} produits ajoutés à la liste',
-                ),
-                action: SnackBarAction(label: 'Annuler', onPressed: () => shoppingList.removeAll(added)),
-              ),
-      );
+    final items = widget.items;
+    setState(() => _adding = true);
+    try {
+      final added = await shoppingList.addMissingProducts(items);
+      if (added.isNotEmpty) {
+        _showUndo(messenger, shoppingList, added);
+      } else if (_undo == null) {
+        // Otherwise the way back stays on screen: pressing twice must not lose it.
+        _showAlreadyListed(messenger, items.length);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _adding = false);
+      }
+    }
   }
+
+  void _showUndo(ScaffoldMessengerState messenger, ShoppingListRepository shoppingList, List<ShoppingItem> added) {
+    messenger.hideCurrentSnackBar();
+    final undo = messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          added.length == 1 ? '1 produit ajouté à la liste' : '${added.length} produits ajoutés à la liste',
+        ),
+        duration: const Duration(seconds: 6),
+        // With an action, it would otherwise stay until dismissed.
+        persist: false,
+        action: SnackBarAction(label: 'Annuler', onPressed: () => shoppingList.removeUntouched(added)),
+      ),
+    );
+    _undo = undo;
+    undo.closed.whenComplete(() {
+      if (_undo == undo) {
+        _undo = null;
+      }
+    });
+  }
+
+  void _showAlreadyListed(ScaffoldMessengerState messenger, int count) => messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        content: Text(count == 1 ? 'Ce produit est déjà dans votre liste' : 'Ces produits sont déjà dans votre liste'),
+        duration: const Duration(seconds: 2),
+      ),
+    );
 }
 
 class _SuggestionTile extends StatelessWidget {

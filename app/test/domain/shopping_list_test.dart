@@ -28,6 +28,7 @@ void main() {
     const catalogue = [
       ..._catalogue,
       Product(id: 8, name: 'Riz', category: 'Épicerie', uom: 'Units', priceIncl: 3),
+      Product(id: 10, name: 'Vrac', category: '', uom: 'Units', priceIncl: 1),
       Product(id: 9, name: 'Savon', category: 'Hygiène', uom: 'Units', priceIncl: 2),
     ];
     final view = shoppingListView([
@@ -37,11 +38,12 @@ void main() {
       _item(4, 'Ancien produit', productId: 99),
       _item(5, 'Café', productId: 5),
       _item(6, 'Savon', productId: 9, checked: true),
+      _item(7, 'Vrac', productId: 10),
     ], catalogue);
 
     expect(
       [for (final group in view.toBuyByCategory) (group.category, group.entries.map((e) => e.item.id).join(','))],
-      [('Épicerie', '3,5'), ('Fruits et légumes', '2'), (otherCategory, '1,4')],
+      [('Épicerie', '3,5'), ('Fruits et légumes', '2'), (otherCategory, '1,4,7')],
     );
   });
 
