@@ -1,16 +1,12 @@
-import java.util.Properties
-
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-// Upload key of the distributed builds, written by the android-distribution workflow
-// (git-ignored). Without it, release builds are signed with the debug keys, so that
-// `flutter run --release` works.
-val keystorePropertiesFile = rootProject.file("key.properties")
-val isDistribution = keystorePropertiesFile.exists()
+// Upload keystore of the distributed builds, given by the android-distribution workflow.
+// Without it, release builds are signed with the debug keys, so that `flutter run --release` works.
+val uploadKeystore: String? = System.getenv("ANDROID_KEYSTORE_FILE")
 
 android {
     namespace = "coop.assistant.coop_assistant"
@@ -38,20 +34,23 @@ android {
     }
 
     signingConfigs {
-        if (isDistribution) {
-            val keystoreProperties = Properties().apply { keystorePropertiesFile.inputStream().use { load(it) } }
+        if (uploadKeystore != null) {
             create("release") {
-                storeFile = file(keystoreProperties.getProperty("storeFile"))
-                storePassword = keystoreProperties.getProperty("storePassword")
-                keyAlias = keystoreProperties.getProperty("keyAlias")
-                keyPassword = keystoreProperties.getProperty("keyPassword")
+                storeFile = file(uploadKeystore)
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
             }
         }
     }
 
     buildTypes {
+        debug {
+            // Installs next to the distributed app, which is signed with another key
+            applicationIdSuffix = ".debug"
+        }
         release {
-            signingConfig = signingConfigs.getByName(if (isDistribution) "release" else "debug")
+            signingConfig = signingConfigs.getByName(if (uploadKeystore != null) "release" else "debug")
             // R8: shrinks and obfuscates the release build (Flutter adds its own keep rules).
             isMinifyEnabled = true
             isShrinkResources = true

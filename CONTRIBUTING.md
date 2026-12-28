@@ -143,8 +143,9 @@ out of the public logs: it can be read in the app. Locally, pass it with
 4. In Google Cloud **IAM → Service accounts**, create an account with the **Firebase App
    Distribution Admin** role and a JSON key.
 
-Without `app/android/key.properties`, which the workflow writes, release builds are signed with the
-debug key. The Firebase CLI is pinned in `.github/firebase-tools`.
+Without `ANDROID_KEYSTORE_FILE`, which the workflow sets, release builds are signed with the debug
+key. Debug builds are identified by `org.litote.coop.debug`, so that they install next to the
+distributed app. The Firebase CLI is pinned in `.github/firebase-tools`.
 
 ### iOS: environment `testflight`
 

@@ -164,12 +164,19 @@ jobs:
             --apiKey "$APP_STORE_CONNECT_API_KEY_ID" \
             --apiIssuer "$APP_STORE_CONNECT_ISSUER_ID" \
             2>&1 | tee "$RUNNER_TEMP/altool.log"
-          if grep -q "ERROR:" "$RUNNER_TEMP/altool.log"; then
+          if grep -qiE "error:|upload failed" "$RUNNER_TEMP/altool.log"; then
             exit 1
           fi
 
       - name: Delete the signing files
         if: always()
+        env:
+          PROFILE_UUID: ${{ steps.profile.outputs.uuid }}
         run: |
           security delete-keychain build.keychain || true
-          rm -rf ~/.appstoreconnect/private_keys "$RUNNER_TEMP/cert.p12"
+          rm -rf ~/.appstoreconnect/private_keys "$RUNNER_TEMP/cert.p12" \
+            "$RUNNER_TEMP/app.mobileprovision" "$RUNNER_TEMP/profile.plist" \
+            ios/Flutter/Distribution.xcconfig
+          if [ -n "$PROFILE_UUID" ]; then
+            rm -f "$HOME/Library/MobileDevice/Provisioning Profiles/$PROFILE_UUID.mobileprovision"
+          fi

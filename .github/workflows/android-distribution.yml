@@ -44,31 +44,24 @@ jobs:
         working-directory: app
         run: flutter pub get --enforce-lockfile
 
-      # key.properties (git-ignored) switches build.gradle.kts to the upload key
-      - name: Write the upload keystore
+      # The run number is the versionCode: Android installs an update only when it is
+      # higher than the installed one.
+      - name: Build the APK
         working-directory: app
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/upload.jks"
-          cat > android/key.properties <<EOF
-          storeFile=$RUNNER_TEMP/upload.jks
-          storePassword=$ANDROID_KEYSTORE_PASSWORD
-          keyAlias=$ANDROID_KEY_ALIAS
-          keyPassword=$ANDROID_KEY_PASSWORD
-          EOF
-
-      # The run number is the versionCode: Android installs an update only when it is
-      # higher than the installed one.
-      - name: Build the APK
-        working-directory: app
-        env:
           BUILD_NUMBER: ${{ github.run_number }}
           DEFAULT_SERVER_ADDRESS: ${{ secrets.DEFAULT_SERVER_ADDRESS }}
         run: |
+          # ANDROID_KEYSTORE_FILE switches build.gradle.kts to the upload key. The keystore is
+          # deleted with this step, before the npm packages of the Firebase CLI run.
+          export ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/upload.jks"
+          trap 'rm -f "$ANDROID_KEYSTORE_FILE"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$ANDROID_KEYSTORE_FILE"
+
           # Flutter passes the defines on in base64, which GitHub does not mask by itself
           echo "::add-mask::$(printf 'DEFAULT_SERVER_ADDRESS=%s' "$DEFAULT_SERVER_ADDRESS" | base64 -w0)"
           flutter build apk --release \
@@ -96,6 +89,6 @@ jobs:
             --groups "$FIREBASE_TESTER_GROUPS" \
             --release-notes "$REF_NAME (${SHA:0:7})"
 
-      - name: Delete the signing and service account files
+      - name: Delete the service account file
         if: always()
-        run: rm -f "$RUNNER_TEMP/upload.jks" "$RUNNER_TEMP/firebase-sa.json" app/android/key.properties
+        run: rm -f "$RUNNER_TEMP/firebase-sa.json"
