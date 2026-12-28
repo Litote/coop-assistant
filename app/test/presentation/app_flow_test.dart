@@ -614,6 +614,51 @@ void main() {
       expect(find.text('Aucun service prévu.'), findsOneWidget);
     });
 
+    testWidgets('an answer that cannot be read is explained too', (tester) async {
+      when(() => api.shifts(any())).thenThrow(TypeError());
+      await pumpApp(tester);
+      await openShiftsTab(tester);
+
+      expect(find.textContaining('INVALID_RESPONSE'), findsOneWidget);
+      expect(find.text('Réessayer'), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+    });
+
+    testWidgets('who has no team sees no counter', (tester) async {
+      when(
+        () => api.shifts(any()),
+      ).thenAnswer((_) async => const MemberShifts(shifts: [], status: ShiftStatus.upToDate));
+      await pumpApp(tester);
+      await openShiftsTab(tester);
+
+      expect(find.text('Vous êtes à jour'), findsOneWidget);
+      expect(find.textContaining('Compteur'), findsNothing);
+      expect(find.text("Services d'avance"), findsNothing);
+    });
+
+    testWidgets('the shifts are read again when the tab opens and when the app comes back', (tester) async {
+      var next = shift(1, 1);
+      when(() => api.shifts(any())).thenAnswer((_) async => MemberShifts(shifts: [next]));
+      await pumpApp(tester);
+      next = shift(2, 2);
+      await openShiftsTab(tester);
+      expect(find.text('CLun-2'), findsOneWidget);
+
+      next = Shift(id: 3, name: 'CLun-3', start: today, end: today.add(const Duration(hours: 3)));
+      [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ].forEach(tester.binding.handleAppLifecycleStateChanged);
+      await settle(tester);
+
+      expect(find.text('CLun-3'), findsOneWidget);
+      expect(find.textContaining("aujourd'hui"), findsOneWidget);
+    });
+
     testWidgets('a refused token sends back to the login', (tester) async {
       when(() => api.shifts(any())).thenThrow(const CoopApiException(CoopApiException.unauthorized));
       await pumpApp(tester);

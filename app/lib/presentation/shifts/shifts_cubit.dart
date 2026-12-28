@@ -42,6 +42,11 @@ class ShiftsCubit extends Cubit<ShiftsState> {
       } else if (!isClosed) {
         emit(ShiftsState(shifts: state.shifts, busy: false, errorCode: e.code));
       }
+    } on Object {
+      // An answer that is not the contract's, such as a proxy's page.
+      if (!isClosed) {
+        emit(ShiftsState(shifts: state.shifts, busy: false, errorCode: 'INVALID_RESPONSE'));
+      }
     }
   }
 }

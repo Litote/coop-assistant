@@ -3,6 +3,7 @@ import 'package:coop_assistant/presentation/catalogue/catalogue_view.dart';
 import 'package:coop_assistant/presentation/orders/orders_view.dart';
 import 'package:coop_assistant/presentation/rebuy/rebuy_screen.dart';
 import 'package:coop_assistant/presentation/session/session_cubit.dart';
+import 'package:coop_assistant/presentation/shifts/shifts_cubit.dart';
 import 'package:coop_assistant/presentation/shifts/shifts_view.dart';
 import 'package:coop_assistant/presentation/shopping/shopping_list_cubit.dart';
 import 'package:coop_assistant/presentation/shopping/shopping_list_view.dart';
@@ -65,7 +66,13 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: tab,
-        onDestinationSelected: (tab) => setState(() => _tab = tab),
+        onDestinationSelected: (tab) {
+          setState(() => _tab = tab);
+          if (tab == _titles.length - 1) {
+            // Only there with the feature. The day may have changed since the last answer.
+            context.read<ShiftsCubit>().refresh();
+          }
+        },
         destinations: [
           const NavigationDestination(icon: Icon(Icons.receipt_long_outlined), label: 'Visites'),
           NavigationDestination(

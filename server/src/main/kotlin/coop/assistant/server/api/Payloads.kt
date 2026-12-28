@@ -117,7 +117,7 @@ data class ShiftsBody(
     val status: String?,
     /** The day an alert or a delay ends in a suspension. */
     @SerialName("status_until") val statusUntil: String?,
-    val points: ShiftPointsBody,
+    val points: ShiftPointsBody?,
     val shifts: List<ShiftBody>,
 )
 

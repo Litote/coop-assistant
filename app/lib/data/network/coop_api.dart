@@ -186,7 +186,7 @@ class CoopApi {
   /// Feature `shifts`: the member's upcoming shifts, points and status.
   Future<MemberShifts> shifts(Session session) async {
     final body = await _call(() => _dio.get<Object?>('${session.server.apiUrl}/me/shifts', options: _auth(session)));
-    final points = body['points'] as Map<String, dynamic>;
+    final points = body['points'] as Map<String, dynamic>?;
     final statusUntil = body['status_until'] as String?;
     final updatedAt = body['updated_at'] as String?;
     return MemberShifts(
@@ -200,8 +200,8 @@ class CoopApi {
             exchangePending: shift['exchange_pending'] as bool,
           ),
       ],
-      teamPoints: (points['team'] as num?)?.toDouble(),
-      advancePoints: (points['advance'] as num).toDouble(),
+      teamPoints: (points?['team'] as num?)?.toDouble(),
+      advancePoints: (points?['advance'] as num?)?.toDouble(),
       status: ShiftStatus.ofCode(body['status'] as String?),
       statusUntil: statusUntil == null ? null : DateTime.parse(statusUntil),
       updatedAt: updatedAt == null ? null : _utc(updatedAt),

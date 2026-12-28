@@ -289,6 +289,22 @@ void main() {
     expect((shifts.teamPoints, shifts.status, shifts.statusUntil, shifts.updatedAt), (null, null, null, null));
   });
 
+  test('shifts without points, for who has no team, are accepted', () async {
+    final (api, _) = _api(
+      (_) => _json({
+        'updated_at': null,
+        'status': 'up_to_date',
+        'status_until': null,
+        'points': null,
+        'shifts': <Object>[],
+      }),
+    );
+
+    final shifts = await api.shifts(_session);
+
+    expect((shifts.teamPoints, shifts.advancePoints), (null, null));
+  });
+
   test('catalogue pages separate the products to store from those to remove', () async {
     final (api, adapter) = _api(
       (_) => _json({

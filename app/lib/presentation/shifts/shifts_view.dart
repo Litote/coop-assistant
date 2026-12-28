@@ -5,8 +5,28 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// "Mes créneaux": the next shift, the status and the points. Read only.
-class ShiftsView extends StatelessWidget {
+class ShiftsView extends StatefulWidget {
   const ShiftsView({super.key});
+
+  @override
+  State<ShiftsView> createState() => _ShiftsViewState();
+}
+
+class _ShiftsViewState extends State<ShiftsView> {
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    // The app may come back days later: "demain" would be wrong, and the data old.
+    _lifecycle = AppLifecycleListener(onResume: () => context.read<ShiftsCubit>().refresh());
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) => BlocBuilder<ShiftsCubit, ShiftsState>(
@@ -54,19 +74,7 @@ class _Shifts extends StatelessWidget {
       children: [
         _NextShiftCard(shift: upcoming.firstOrNull, now: now),
         if (shifts.status case final status?) _StatusTile(status: status, until: shifts.statusUntil),
-        if (shifts.teamPoints case final points?)
-          ListTile(
-            leading: const Icon(Icons.groups_outlined),
-            title: const Text('Compteur de votre équipe'),
-            subtitle: Text(points < 0 ? 'Négatif : vous avez des services à rattraper' : '0 quand vous êtes à jour'),
-            trailing: _Points(points),
-          ),
-        ListTile(
-          leading: const Icon(Icons.savings_outlined),
-          title: Text(shifts.teamPoints == null ? "Compteur de l'équipe volante" : "Services d'avance"),
-          subtitle: shifts.teamPoints == null ? null : const Text('Points gagnés en plus de vos services habituels'),
-          trailing: _Points(shifts.advancePoints),
-        ),
+        _Counters(team: shifts.teamPoints, advance: shifts.advancePoints),
         if (upcoming.length > 1) ...[
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
@@ -173,6 +181,34 @@ class _StatusTile extends StatelessWidget {
       subtitle: detail == null ? null : Text(detail),
     );
   }
+}
+
+/// The points: nothing for who has no team.
+class _Counters extends StatelessWidget {
+  const _Counters({required this.team, required this.advance});
+
+  final double? team;
+  final double? advance;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      if (team case final points?)
+        ListTile(
+          leading: const Icon(Icons.groups_outlined),
+          title: const Text('Compteur de votre équipe'),
+          subtitle: Text(points < 0 ? 'Négatif : vous avez des services à rattraper' : '0 quand vous êtes à jour'),
+          trailing: _Points(points),
+        ),
+      if (advance case final points?)
+        ListTile(
+          leading: const Icon(Icons.savings_outlined),
+          title: Text(team == null ? "Compteur de l'équipe volante" : "Services d'avance"),
+          subtitle: team == null ? null : const Text('Points gagnés en plus de vos services habituels'),
+          trailing: _Points(points),
+        ),
+    ],
+  );
 }
 
 class _Points extends StatelessWidget {

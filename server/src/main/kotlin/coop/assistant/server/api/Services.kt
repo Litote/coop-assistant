@@ -6,6 +6,7 @@ import coop.assistant.server.odoo.Cursor
 import coop.assistant.server.odoo.Key
 import coop.assistant.server.odoo.OdooDatabase
 import coop.assistant.server.odoo.ProductRow
+import coop.assistant.server.odoo.ShiftSituation
 import coop.assistant.server.odoo.TaxCalculator
 import coop.assistant.server.store.AppStore
 import io.ktor.http.HttpStatusCode
@@ -276,11 +277,7 @@ class ShiftService(
                     "delay" -> situation.delayEnd
                     else -> null
                 }?.toString(),
-            points =
-                ShiftPointsBody(
-                    team = situation?.teamPoints?.takeUnless { situation.flyingTeam }?.toDouble(),
-                    advance = situation?.advancePoints?.toDouble() ?: 0.0,
-                ),
+            points = situation?.takeUnless { member.partner.isAssociated }?.let(::points),
             shifts =
                 shifts.map {
                     ShiftBody(
@@ -293,6 +290,14 @@ class ShiftService(
                 },
         )
     }
+
+    /** `null` for who has no team: Odoo gives them meaningless counters. */
+    private fun points(situation: ShiftSituation): ShiftPointsBody? =
+        when (situation.team.takeUnless { situation.state == "not_concerned" }) {
+            "standard" -> ShiftPointsBody(situation.teamPoints.toDouble(), situation.advancePoints.toDouble())
+            "ftop" -> ShiftPointsBody(team = null, advance = situation.advancePoints.toDouble())
+            else -> null
+        }
 
     private companion object {
         /** `res_partner.cooperative_state` as the API gives it; any other state is served as unknown. */

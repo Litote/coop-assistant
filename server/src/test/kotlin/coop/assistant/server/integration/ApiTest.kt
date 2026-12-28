@@ -580,6 +580,61 @@ class ApiTest {
             val body = client.call("/me/shifts", client.token("arthur@example.org")).json()
             assertEquals(0, body["shifts"]!!.jsonArray.size)
             assertNull(body["status"]!!.text)
+            assertEquals(JsonNull, body["points"])
+        }
+
+    @Test
+    fun `who has no team gets no points, whatever Odoo computes for them`() =
+        api {
+            // As in a real database: an associated person has a team type, a status and counters.
+            withOdooChange(
+                "UPDATE res_partner SET shift_type = 'standard', cooperative_state = 'up_to_date' WHERE name = 'Arthur'",
+                "UPDATE res_partner SET shift_type = NULL, cooperative_state = NULL WHERE name = 'Arthur'",
+            ) {
+                val body = client.call("/me/shifts", client.token("arthur@example.org")).json()
+                assertEquals("up_to_date", body["status"]!!.text)
+                assertEquals(JsonNull, body["points"])
+            }
+            withOdooChange(
+                "UPDATE res_partner SET cooperative_state = 'not_concerned' WHERE name = 'Alice'",
+                "UPDATE res_partner SET cooperative_state = 'alert' WHERE name = 'Alice'",
+            ) {
+                assertEquals(JsonNull, client.call("/me/shifts", client.token("alice@example.org")).json()["points"])
+            }
+        }
+
+    @Test
+    fun `the age of the copy is read again only after a while`() =
+        api {
+            val moving = MovableClock(clock.instant())
+            val odoo = odooDatabase(moving)
+            val first = assertNotNull(odoo.lastChange())
+            val table = "UPDATE shift_registration SET write_date = write_date"
+            withOdooChange("$table + interval '400 days'", "$table - interval '400 days'") {
+                assertEquals(first, odoo.lastChange())
+                moving.now += Duration.ofMinutes(11)
+                assertTrue(assertNotNull(odoo.lastChange()) > first)
+            }
+        }
+
+    @Test
+    fun `a column missing from the copy only turns the shifts off`() =
+        api {
+            val grants = Files.readString(Path.of("deploy/grant-readonly.sql"))
+            for ((table, column) in listOf("shift_registration" to "exchange_state", "res_partner" to "date_delay_stop")) {
+                withOdooChange(
+                    "CREATE ROLE coop_app_reader LOGIN PASSWORD 'reader'; ALTER TABLE $table RENAME $column TO gone",
+                    "DROP OWNED BY coop_app_reader; DROP ROLE coop_app_reader; ALTER TABLE $table RENAME gone TO $column",
+                ) {
+                    // The nightly restore stops at the first error.
+                    fixture.odooConnection().use { it.createStatement().execute(grants) }
+                    dataSource(fixture.odoo.copy(user = "coop_app_reader", password = "reader"), "reader", readOnly = true).use {
+                        val odoo = OdooDatabase(it, clock)
+                        assertFalse(odoo.hasShifts(), column)
+                        assertNotNull(odoo.company())
+                    }
+                }
+            }
         }
 
     @Test
@@ -625,6 +680,20 @@ class ApiTest {
             fixture.odooConnection().use { db ->
                 db.createStatement().execute("DROP OWNED BY coop_app_reader; DROP ROLE coop_app_reader")
             }
+        }
+    }
+
+    /** Runs [test] with the fixture changed by [change], put back by [undo]. */
+    private suspend fun withOdooChange(
+        change: String,
+        undo: String,
+        test: suspend () -> Unit,
+    ) {
+        fixture.odooConnection().use { it.createStatement().execute(change) }
+        try {
+            test()
+        } finally {
+            fixture.odooConnection().use { it.createStatement().execute(undo) }
         }
     }
 

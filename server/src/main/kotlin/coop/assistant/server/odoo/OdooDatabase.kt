@@ -91,8 +91,8 @@ data class PeriodRank(
 /** Where a member stands with their shifts, from `res_partner`. */
 data class ShiftSituation(
     val state: String?,
-    /** In the flying team: no regular team, hence no team points. */
-    val flyingTeam: Boolean,
+    /** `standard` (a regular team) or `ftop` (the flying team). */
+    val team: String?,
     val teamPoints: BigDecimal,
     val advancePoints: BigDecimal,
     val alertEnd: LocalDate?,
@@ -146,6 +146,10 @@ class OdooDatabase(
 
     @Volatile
     private var checkedAt: Instant = Instant.MIN
+
+    /** The last answer of [lastChange], and when it was read. */
+    @Volatile
+    private var lastChange: Pair<Instant, LocalDateTime?> = Instant.MIN to null
 
     /**
      * Fails with `503` while the copy is missing (being restored) or is not an
@@ -344,15 +348,23 @@ class OdooDatabase(
             }
         }
 
-    /** Whether the copy has shifts (`coop_shift`) that the server's role may read. */
+    /**
+     * Whether the copy has shifts (`coop_shift`) that the server's role may read:
+     * every column of [SHIFT_COLUMNS], as the modules' versions and the grants vary.
+     */
     suspend fun hasShifts(): Boolean =
         dataSource.withConnection { db ->
             db.queryOne(
                 """
-                SELECT bool_and(COALESCE(has_any_column_privilege(to_regclass(name)::oid, 'SELECT'), FALSE))
-                  FROM unnest(ARRAY['public.shift_registration', 'public.shift_shift']) AS name
+                SELECT COUNT(*)
+                  FROM unnest(?) AS needed(name)
+                  JOIN pg_attribute a ON a.attrelid = to_regclass('public.' || split_part(needed.name, '.', 1))
+                                     AND a.attname = split_part(needed.name, '.', 2)
+                                     AND NOT a.attisdropped
+                 WHERE has_column_privilege(a.attrelid, a.attnum, 'SELECT')
                 """,
-            ) { it.getBoolean(1) } ?: false
+                SHIFT_COLUMNS,
+            ) { it.getInt(1) } == SHIFT_COLUMNS.size
         }
 
     /** The columns read are `coop_membership`'s and `coop_shift`'s: only when [hasShifts]. */
@@ -368,7 +380,7 @@ class OdooDatabase(
             ) {
                 ShiftSituation(
                     state = it.getString("cooperative_state"),
-                    flyingTeam = it.getString("shift_type") == "ftop",
+                    team = it.getString("shift_type"),
                     teamPoints = it.decimal("final_standard_point"),
                     advancePoints = it.decimal("final_ftop_point"),
                     alertEnd = it.date("date_alert_stop"),
@@ -396,6 +408,7 @@ class OdooDatabase(
                   FROM shift_registration r
                   JOIN shift_shift s ON s.id = r.shift_id
                  WHERE r.partner_id = ?
+                   AND s.date_begin IS NOT NULL
                    AND s.date_end > ?
                    AND (r.state IN ('open', 'draft', 'replacing') OR (r.state = 'waiting' AND r.exchange_state = 'in_progress'))
                    AND NOT COALESCE(r.is_technical, FALSE)
@@ -409,24 +422,33 @@ class OdooDatabase(
                 Shift(
                     id = it.getInt("id"),
                     name = it.getString("name"),
-                    start = it.dateTime("date_begin")!!,
-                    end = it.dateTime("date_end")!!,
+                    start = it.getObject("date_begin", LocalDateTime::class.java),
+                    end = it.getObject("date_end", LocalDateTime::class.java),
                     exchangePending = it.bool("exchange_pending"),
                 )
             }
         }
 
-    /** The last change the copy knows of, to tell how old it is: only when [hasShifts]. */
-    suspend fun lastChange(): LocalDateTime? =
-        dataSource.withConnection { db ->
-            db.queryOne(
-                """
-                SELECT GREATEST((SELECT MAX(write_date) FROM res_partner),
-                                (SELECT MAX(write_date) FROM shift_registration),
-                                (SELECT MAX(write_date) FROM pos_order)) AS changed
-                """,
-            ) { it.dateTime("changed") }
-        }
+    /**
+     * The last change the copy knows of, to tell how old it is: only when [hasShifts].
+     * It scans whole tables for a value that changes once a night: kept for a while.
+     */
+    suspend fun lastChange(): LocalDateTime? {
+        val (readAt, known) = lastChange
+        if (Duration.between(readAt, clock.instant()) < LAST_CHANGE_TTL) return known
+        val changed =
+            dataSource.withConnection { db ->
+                db.queryOne(
+                    """
+                    SELECT GREATEST((SELECT MAX(write_date) FROM res_partner),
+                                    (SELECT MAX(write_date) FROM shift_registration),
+                                    (SELECT MAX(write_date) FROM pos_order)) AS changed
+                    """,
+                ) { it.dateTime("changed") }
+            }
+        lastChange = clock.instant() to changed
+        return changed
+    }
 
     /** Paid tickets of [partnerIds] since [since], after [after] in (change date, id) order. */
     suspend fun purchaseOrders(
@@ -763,6 +785,31 @@ class OdooDatabase(
 
     private companion object {
         val AVAILABILITY_TTL: Duration = Duration.ofSeconds(30)
+        val LAST_CHANGE_TTL: Duration = Duration.ofMinutes(10)
+
+        /** What [shiftSituation], [upcomingShifts] and [lastChange] read, apart from Odoo's own columns. */
+        val SHIFT_COLUMNS =
+            listOf(
+                "res_partner.cooperative_state",
+                "res_partner.shift_type",
+                "res_partner.final_standard_point",
+                "res_partner.final_ftop_point",
+                "res_partner.date_alert_stop",
+                "res_partner.date_delay_stop",
+                "shift_registration.id",
+                "shift_registration.partner_id",
+                "shift_registration.shift_id",
+                "shift_registration.state",
+                "shift_registration.exchange_state",
+                "shift_registration.is_technical",
+                "shift_registration.write_date",
+                "shift_shift.id",
+                "shift_shift.name",
+                "shift_shift.date_begin",
+                "shift_shift.date_end",
+                "shift_shift.state",
+                "shift_shift.active",
+            )
         val PAID_STATES = listOf("paid", "done", "invoiced")
         const val EPOCH = "TIMESTAMP '1970-01-01'"
 

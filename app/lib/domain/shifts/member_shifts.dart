@@ -51,7 +51,7 @@ enum ShiftStatus {
 class MemberShifts {
   const MemberShifts({
     required this.shifts,
-    required this.advancePoints,
+    this.advancePoints,
     this.teamPoints,
     this.status,
     this.statusUntil,
@@ -61,10 +61,10 @@ class MemberShifts {
   /// Soonest first.
   final List<Shift> shifts;
 
-  /// Points of the extra (or flying team) shifts.
-  final double advancePoints;
+  /// Points of the extra (or flying team) shifts; `null` for who has no team at all.
+  final double? advancePoints;
 
-  /// The regular team's counter, 0 when up to date; `null` in the flying team.
+  /// The regular team's counter, 0 when up to date; `null` in the flying team or without a team.
   final double? teamPoints;
   final ShiftStatus? status;
 
