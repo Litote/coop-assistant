@@ -1,5 +1,6 @@
 import 'package:coop_assistant/data/local/app_database.dart';
 import 'package:coop_assistant/data/repositories/shopping_list_repository.dart';
+import 'package:coop_assistant/domain/orders/orders.dart';
 import 'package:coop_assistant/domain/shopping/shopping_list.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -42,6 +43,25 @@ void main() {
     await repository.addProduct(productId: 5, label: 'Café', quantity: 1);
 
     expect(await lines(), [('Café', 5, 1.0, true), ('Café', 5, 1.0, false)]);
+  });
+
+  test('adding several products skips those already to buy, and can be undone', () async {
+    const products = [
+      ReorderItem(productId: 5, name: 'Café', uom: 'Units', quantity: 2),
+      ReorderItem(productId: 7, name: 'Carottes', uom: 'kg', quantity: 0.8),
+      ReorderItem(productId: 8, name: 'Riz', uom: 'Units', quantity: 1),
+    ];
+    await repository.addProduct(productId: 5, label: 'Café', quantity: 1);
+    await repository.addProduct(productId: 7, label: 'Carottes', quantity: 0.5);
+    await repository.setChecked((await items()).last.id, checked: true);
+    final before = await lines();
+
+    final added = await repository.addMissingProducts(products);
+    expect(await lines(), [...before, ('Carottes', 7, 0.8, false), ('Riz', 8, 1.0, false)]);
+    expect(await repository.addMissingProducts(products), isEmpty);
+
+    await repository.removeAll(added);
+    expect(await lines(), before);
   });
 
   test('the same free text, whatever its case, is counted once more; blank text is ignored', () async {

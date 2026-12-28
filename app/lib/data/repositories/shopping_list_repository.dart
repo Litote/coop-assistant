@@ -1,4 +1,5 @@
 import 'package:coop_assistant/data/local/app_database.dart';
+import 'package:coop_assistant/domain/orders/orders.dart';
 import 'package:coop_assistant/domain/shopping/shopping_list.dart';
 import 'package:drift/drift.dart';
 
@@ -29,6 +30,26 @@ class ShoppingListRepository {
     (row) => row.productId.equals(productId),
     ShoppingItemsCompanion.insert(productId: Value(productId), label: label, quantity: quantity),
   );
+
+  /// Puts on the list those of [items] that are not already there to buy, and
+  /// returns the ids of the lines added (see [removeAll]).
+  Future<List<int>> addMissingProducts(Iterable<ReorderItem> items) => _db.transaction(() async {
+    final toBuy = await (_db.select(_db.shoppingItems)..where((row) => row.checked.equals(false))).get();
+    final listed = {for (final row in toBuy) row.productId};
+    return [
+      for (final item in items)
+        if (listed.add(item.productId))
+          await _db
+              .into(_db.shoppingItems)
+              .insert(
+                ShoppingItemsCompanion.insert(
+                  productId: Value(item.productId),
+                  label: item.name,
+                  quantity: item.quantity,
+                ),
+              ),
+    ];
+  });
 
   /// Adds a free-text line; blank text is ignored, a same line still to buy
   /// (whatever the letter case) gets one more.
@@ -66,6 +87,8 @@ class ShoppingListRepository {
   Future<void> setQuantity(int id, double quantity) => _update(id, ShoppingItemsCompanion(quantity: Value(quantity)));
 
   Future<void> remove(int id) => (_db.delete(_db.shoppingItems)..where((row) => row.id.equals(id))).go();
+
+  Future<void> removeAll(Iterable<int> ids) => (_db.delete(_db.shoppingItems)..where((row) => row.id.isIn(ids))).go();
 
   /// Puts back a line [remove]d by mistake, as it was.
   Future<void> restore(ShoppingItem item) => _db

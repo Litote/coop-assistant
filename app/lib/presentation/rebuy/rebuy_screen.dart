@@ -1,3 +1,5 @@
+import 'package:coop_assistant/data/repositories/shopping_list_repository.dart';
+import 'package:coop_assistant/domain/orders/orders.dart';
 import 'package:coop_assistant/domain/shopping/shopping_list.dart';
 import 'package:coop_assistant/domain/suggestions/rebuy_suggestions.dart';
 import 'package:coop_assistant/presentation/common/messages.dart';
@@ -43,6 +45,8 @@ class RebuyView extends StatelessWidget {
             : "Aucun achat trouvé pour l'instant. Les suggestions apparaîtront après quelques passages en caisse.",
       );
     }
+    final due = dueItems(state.suggestions);
+    final headerCount = due.isEmpty ? 0 : 1;
     return RefreshIndicator(
       onRefresh: () => context.read<RebuyCubit>().refresh(),
       child: Align(
@@ -51,13 +55,58 @@ class RebuyView extends StatelessWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 720),
           child: ListView.separated(
-            itemCount: state.suggestions.length,
+            itemCount: state.suggestions.length + headerCount,
             separatorBuilder: (_, _) => const Divider(height: 1),
-            itemBuilder: (context, index) => _SuggestionTile(state.suggestions[index]),
+            itemBuilder: (context, index) =>
+                index < headerCount ? _AddDueButton(due) : _SuggestionTile(state.suggestions[index - headerCount]),
           ),
         ),
       ),
     );
+  }
+}
+
+/// Puts every product due on the list at once, with a way back.
+class _AddDueButton extends StatelessWidget {
+  const _AddDueButton(this.items);
+
+  final List<ReorderItem> items;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.all(16),
+    child: FilledButton.tonalIcon(
+      onPressed: () => _addAll(context),
+      icon: const Icon(Icons.playlist_add),
+      label: Text(
+        items.length == 1 ? 'Ajouter le produit à racheter' : 'Ajouter les ${items.length} produits à racheter',
+      ),
+    ),
+  );
+
+  Future<void> _addAll(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final shoppingList = context.read<ShoppingListRepository>();
+    final added = await shoppingList.addMissingProducts(items);
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        added.isEmpty
+            ? SnackBar(
+                content: Text(
+                  items.length == 1
+                      ? 'Ce produit est déjà dans votre liste'
+                      : 'Ces produits sont déjà dans votre liste',
+                ),
+                duration: const Duration(seconds: 2),
+              )
+            : SnackBar(
+                content: Text(
+                  added.length == 1 ? '1 produit ajouté à la liste' : '${added.length} produits ajoutés à la liste',
+                ),
+                action: SnackBarAction(label: 'Annuler', onPressed: () => shoppingList.removeAll(added)),
+              ),
+      );
   }
 }
 

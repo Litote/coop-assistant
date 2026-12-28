@@ -1,4 +1,6 @@
 import 'package:coop_assistant/domain/model/purchase_line.dart';
+import 'package:coop_assistant/domain/orders/orders.dart';
+import 'package:coop_assistant/domain/shopping/shopping_list.dart';
 
 enum RebuyStatus { due, soon }
 
@@ -86,6 +88,18 @@ List<RebuySuggestion> rebuySuggestions(
     return byStatus != 0 ? byStatus : a.expectedOn.compareTo(b.expectedOn);
   });
 }
+
+/// What to put on the list to buy every product already due, at its usual quantity.
+List<ReorderItem> dueItems(Iterable<RebuySuggestion> suggestions) => [
+  for (final suggestion in suggestions)
+    if (suggestion.status == RebuyStatus.due)
+      ReorderItem(
+        productId: suggestion.productId,
+        name: suggestion.productName,
+        uom: suggestion.uom,
+        quantity: suggestedQuantity(suggestion.usualQuantity, suggestion.uom),
+      ),
+];
 
 RebuySuggestion? _suggestionFor(List<PurchaseLine> lines, DateTime today) {
   final quantityByDay = <DateTime, double>{};

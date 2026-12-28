@@ -1,3 +1,4 @@
+import 'package:coop_assistant/domain/model/product.dart';
 import 'package:coop_assistant/domain/model/purchase_line.dart';
 import 'package:coop_assistant/domain/orders/month_stats.dart';
 import 'package:coop_assistant/domain/orders/orders.dart';

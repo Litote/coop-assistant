@@ -1,3 +1,4 @@
+import 'package:coop_assistant/domain/catalogue/product_search.dart';
 import 'package:coop_assistant/domain/model/product.dart';
 
 /// One line of the member's shopping list.
@@ -25,7 +26,13 @@ class ShoppingItem {
 
 /// A shopping list line with what the catalogue currently says about it.
 class ShoppingEntry {
-  const ShoppingEntry({required this.item, required this.label, required this.uom, this.unitPrice});
+  const ShoppingEntry({
+    required this.item,
+    required this.label,
+    required this.uom,
+    this.category = otherCategory,
+    this.unitPrice,
+  });
 
   final ShoppingItem item;
 
@@ -35,6 +42,10 @@ class ShoppingEntry {
   /// Unit of measure label; empty for a free-text line.
   final String uom;
 
+  /// Current catalogue category; [otherCategory] for a free-text line or a
+  /// product no longer in the catalogue.
+  final String category;
+
   /// Current catalogue price of one unit; `null` when unknown (free-text
   /// line, product no longer in the catalogue).
   final double? unitPrice;
@@ -43,6 +54,16 @@ class ShoppingEntry {
 
   /// How much one tap on "more" or "less" changes the quantity.
   double get step => quantityStep(uom);
+}
+
+/// The lines to buy of one category.
+class ShoppingGroup {
+  const ShoppingGroup({required this.category, required this.entries});
+
+  final String category;
+
+  /// In the order they were added.
+  final List<ShoppingEntry> entries;
 }
 
 class ShoppingListView {
@@ -55,6 +76,24 @@ class ShoppingListView {
 
   /// Lines already checked.
   final List<ShoppingEntry> inBasket;
+
+  /// [toBuy] by category, in alphabetical order whatever the case and accents,
+  /// [otherCategory] last.
+  List<ShoppingGroup> get toBuyByCategory {
+    final byCategory = <String, List<ShoppingEntry>>{};
+    for (final entry in toBuy) {
+      byCategory.putIfAbsent(entry.category, () => []).add(entry);
+    }
+    return [
+      for (final MapEntry(key: category, value: entries) in byCategory.entries)
+        ShoppingGroup(category: category, entries: entries),
+    ]..sort((a, b) {
+      if (a.category == otherCategory || b.category == otherCategory) {
+        return (a.category == otherCategory ? 1 : 0) - (b.category == otherCategory ? 1 : 0);
+      }
+      return foldForSearch(a.category).compareTo(foldForSearch(b.category));
+    });
+  }
 
   Iterable<ShoppingEntry> get _all => toBuy.followedBy(inBasket);
 
@@ -88,6 +127,7 @@ ShoppingListView shoppingListView(Iterable<ShoppingItem> items, Iterable<Product
         item: item,
         label: products[item.productId]?.name ?? item.label,
         uom: products[item.productId]?.uom ?? '',
+        category: products[item.productId]?.category ?? otherCategory,
         unitPrice: products[item.productId]?.priceIncl,
       ),
   ];
