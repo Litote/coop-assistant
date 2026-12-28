@@ -145,7 +145,7 @@ out of the public logs: it can be read in the app. Locally, pass it with
 
 Without `ANDROID_KEYSTORE_FILE`, which the workflow sets, release builds are signed with the debug
 key. Debug builds are identified by `org.litote.coop.debug`, so that they install next to the
-distributed app. The Firebase CLI is pinned in `.github/firebase-tools`.
+distributed app. The Firebase CLI is pinned in `ci/firebase-tools`.
 
 ### iOS: environment `testflight`
 
