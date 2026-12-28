@@ -4,6 +4,10 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Upload keystore of the distributed builds, given by the android-distribution workflow.
+// Without it, release builds are signed with the debug keys, so that `flutter run --release` works.
+val uploadKeystore: String? = System.getenv("ANDROID_KEYSTORE_FILE")
+
 android {
     namespace = "coop.assistant.coop_assistant"
     compileSdk = flutter.compileSdkVersion
@@ -15,8 +19,8 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "coop.assistant.coop_assistant"
+        // Never change it: the installed apps would no longer be updated. Same as the iOS bundle identifier.
+        applicationId = "org.litote.coop"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -29,11 +33,24 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (uploadKeystore != null) {
+            create("release") {
+                storeFile = file(uploadKeystore)
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            // Installs next to the distributed app, which is signed with another key
+            applicationIdSuffix = ".debug"
+        }
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (uploadKeystore != null) "release" else "debug")
             // R8: shrinks and obfuscates the release build (Flutter adds its own keep rules).
             isMinifyEnabled = true
             isShrinkResources = true

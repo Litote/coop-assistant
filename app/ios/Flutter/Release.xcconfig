@@ -1,1 +1,5 @@
 #include "Generated.xcconfig"
+// Signing settings of the distributed builds, written by the ios-distribution
+// workflow (absent locally). Only the Runner target reads this file, so the
+// plugins' Swift packages are not given a provisioning profile.
+#include? "Distribution.xcconfig"

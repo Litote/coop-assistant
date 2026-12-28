@@ -5,6 +5,21 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
+/// The address offered at first launch: the one the build was [configured] with
+/// (`--dart-define=DEFAULT_SERVER_ADDRESS=…`), if any; else, on the web, [origin],
+/// as the app is usually served by its cooperative's server. In debug, the local Odoo.
+@visibleForTesting
+String suggestedServerAddress({
+  required String configured,
+  required bool debug,
+  required bool web,
+  required String origin,
+}) {
+  if (configured.isNotEmpty) return configured;
+  if (debug) return 'http://localhost:8069';
+  return web ? origin : '';
+}
+
 /// First launch: which cooperative does the member belong to?
 class ServerScreen extends StatefulWidget {
   const ServerScreen({super.key});
@@ -14,15 +29,14 @@ class ServerScreen extends StatefulWidget {
 }
 
 class _ServerScreenState extends State<ServerScreen> {
-  final _address = TextEditingController(text: _suggestedAddress());
-
-  /// On the web, the app is usually served by its cooperative's server: offer
-  /// that address. Locally, the development Odoo.
-  static String _suggestedAddress() => switch ((kDebugMode, kIsWeb)) {
-    (true, _) => 'http://localhost:8069',
-    (false, true) => Uri.base.origin,
-    (false, false) => '',
-  };
+  final _address = TextEditingController(
+    text: suggestedServerAddress(
+      configured: const String.fromEnvironment('DEFAULT_SERVER_ADDRESS'),
+      debug: kDebugMode,
+      web: kIsWeb,
+      origin: kIsWeb ? Uri.base.origin : '',
+    ),
+  );
   var _busy = false;
   String? _error;
 
