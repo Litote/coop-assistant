@@ -10,6 +10,7 @@ import coop.assistant.server.api.ErrorDetail
 import coop.assistant.server.api.MemberService
 import coop.assistant.server.api.PurchaseService
 import coop.assistant.server.api.RankingService
+import coop.assistant.server.api.ShiftService
 import coop.assistant.server.api.TokenBody
 import coop.assistant.server.auth.Authenticator
 import coop.assistant.server.auth.LoginResult
@@ -65,6 +66,7 @@ class Services(
     val members = MemberService(store, clock)
     val purchases = PurchaseService(odoo, store, clock, config.limits)
     val ranking = RankingService(odoo, store, clock, config.limits)
+    val shifts = ShiftService(odoo, clock)
     val catalogue = CatalogueService(odoo, clock, config.limits)
     val images = ProductImages(odoo, config.filestoreDir, config.imageCacheDir)
 }
@@ -117,7 +119,14 @@ fun Application.coopApi(services: Services) {
                     apiBase = API_BASE,
                     moduleVersion = services.version,
                     serverCommit = services.commit,
-                    features = listOfNotNull("purchases", "products", "ranking", "email_code".takeIf { services.mailer != null }),
+                    features =
+                        listOfNotNull(
+                            "purchases",
+                            "products",
+                            "ranking",
+                            "shifts".takeIf { odoo.hasShifts() },
+                            "email_code".takeIf { services.mailer != null },
+                        ),
                 ),
             )
         }
@@ -183,6 +192,10 @@ fun Application.coopApi(services: Services) {
                 (jsonBodyOf(call)?.get("purchase_history") as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull
                     ?: throw ApiException(HttpStatusCode.BadRequest, "INVALID_PAYLOAD", "purchase_history (boolean) is required.")
             call.respond(services.members.setConsent(member, enabled))
+        }
+
+        get("$API_BASE/me/shifts") {
+            call.respond(services.shifts.shifts(memberOf(call)))
         }
 
         get("$API_BASE/purchases") {

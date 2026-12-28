@@ -94,6 +94,34 @@ data class RankingBody(
 )
 
 @Serializable
+data class ShiftBody(
+    val id: Int,
+    val name: String,
+    val start: String,
+    val end: String,
+    /** Offered for exchange, not taken yet: the member is still expected. */
+    @SerialName("exchange_pending") val exchangePending: Boolean,
+)
+
+@Serializable
+data class ShiftPointsBody(
+    /** Null for a member of the flying team, who has no regular team. */
+    val team: Double?,
+    val advance: Double,
+)
+
+@Serializable
+data class ShiftsBody(
+    /** The last change known to the copy, UTC. */
+    @SerialName("updated_at") val updatedAt: String?,
+    val status: String?,
+    /** The day an alert or a delay ends in a suspension. */
+    @SerialName("status_until") val statusUntil: String?,
+    val points: ShiftPointsBody,
+    val shifts: List<ShiftBody>,
+)
+
+@Serializable
 data class PurchasesBody(
     val lines: List<PurchaseLineBody>,
     @SerialName("next_cursor") val nextCursor: String?,

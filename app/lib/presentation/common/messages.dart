@@ -1,4 +1,5 @@
 import 'package:coop_assistant/data/network/coop_api.dart';
+import 'package:coop_assistant/domain/shifts/member_shifts.dart';
 import 'package:coop_assistant/domain/shopping/shopping_list.dart';
 import 'package:intl/intl.dart';
 
@@ -142,3 +143,46 @@ String productsBoughtLabel(int count) => count == 1 ? '1 produit acheté' : '$co
 
 /// "1 article", "3 articles".
 String articleCountLabel(int count) => count == 1 ? '1 article' : '$count articles';
+
+/// "Lundi 28 décembre 2026", in the device's time.
+String shiftDayLabel(DateTime instant) => _capitalized(_orderDateFormat.format(instant.toLocal()));
+
+/// "de 14:15 à 17:15", in the device's time.
+String shiftHoursLabel(DateTime start, DateTime end) => 'de ${timeLabel(start)} à ${timeLabel(end)}';
+
+/// "aujourd'hui", "demain", "dans 5 jours".
+String daysUntilLabel(int days) => switch (days) {
+  <= 0 => "aujourd'hui",
+  1 => 'demain',
+  _ => 'dans $days jours',
+};
+
+/// "1 décembre 2026 à 21:54", in the device's time.
+String dateTimeLabel(DateTime instant) => '${longDayLabel(instant.toLocal())} à ${timeLabel(instant)}';
+
+/// "+2", "0", "−1".
+String pointsLabel(double points) => switch (points) {
+  0 => '0',
+  < 0 => '−${_quantityFormat.format(points.abs())}',
+  _ => '+${_quantityFormat.format(points)}',
+};
+
+String shiftStatusLabel(ShiftStatus status) => switch (status) {
+  ShiftStatus.upToDate => 'Vous êtes à jour',
+  ShiftStatus.alert => 'Alerte : service à rattraper',
+  ShiftStatus.delay => 'Délai accordé pour vos rattrapages',
+  ShiftStatus.suspended => 'Compte suspendu',
+  ShiftStatus.unsubscribed => 'Désinscription de votre équipe',
+  ShiftStatus.contactOffice => 'Un incident concerne votre compte',
+  ShiftStatus.noShiftDue => 'Aucun service exigé en ce moment',
+};
+
+/// What to do about the status, if anything; [until] is the day an alert or a delay ends.
+String? shiftStatusDetail(ShiftStatus status, DateTime? until) => switch (status) {
+  ShiftStatus.upToDate || ShiftStatus.noShiftDue => null,
+  ShiftStatus.alert || ShiftStatus.delay =>
+    until == null ? 'Rattrapez vos services pour rester à jour.' : 'À rattraper avant le ${longDayLabel(until)}.',
+  ShiftStatus.suspended ||
+  ShiftStatus.unsubscribed ||
+  ShiftStatus.contactOffice => 'Contactez le bureau des membres de votre coopérative.',
+};

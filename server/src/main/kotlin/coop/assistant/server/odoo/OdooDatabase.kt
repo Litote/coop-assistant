@@ -2,6 +2,7 @@ package coop.assistant.server.odoo
 
 import coop.assistant.server.api.ApiException
 import coop.assistant.server.db.bool
+import coop.assistant.server.db.date
 import coop.assistant.server.db.dateTime
 import coop.assistant.server.db.decimal
 import coop.assistant.server.db.intOrNull
@@ -85,6 +86,25 @@ data class PeriodRank(
     val households: Int,
     val amountRank: Int,
     val ordersRank: Int,
+)
+
+/** Where a member stands with their shifts, from `res_partner`. */
+data class ShiftSituation(
+    val state: String?,
+    /** In the flying team: no regular team, hence no team points. */
+    val flyingTeam: Boolean,
+    val teamPoints: BigDecimal,
+    val advancePoints: BigDecimal,
+    val alertEnd: LocalDate?,
+    val delayEnd: LocalDate?,
+)
+
+data class Shift(
+    val id: Int,
+    val name: String,
+    val start: LocalDateTime,
+    val end: LocalDateTime,
+    val exchangePending: Boolean,
 )
 
 data class ProductRow(
@@ -322,6 +342,90 @@ class OdooDatabase(
                     ordersRank = it.getInt("tickets_rank"),
                 )
             }
+        }
+
+    /** Whether the copy has shifts (`coop_shift`) that the server's role may read. */
+    suspend fun hasShifts(): Boolean =
+        dataSource.withConnection { db ->
+            db.queryOne(
+                """
+                SELECT bool_and(COALESCE(has_any_column_privilege(to_regclass(name)::oid, 'SELECT'), FALSE))
+                  FROM unnest(ARRAY['public.shift_registration', 'public.shift_shift']) AS name
+                """,
+            ) { it.getBoolean(1) } ?: false
+        }
+
+    /** The columns read are `coop_membership`'s and `coop_shift`'s: only when [hasShifts]. */
+    suspend fun shiftSituation(partnerId: Int): ShiftSituation? =
+        dataSource.withConnection { db ->
+            db.queryOne(
+                """
+                SELECT cooperative_state, shift_type, final_standard_point, final_ftop_point, date_alert_stop, date_delay_stop
+                  FROM res_partner
+                 WHERE id = ?
+                """,
+                partnerId,
+            ) {
+                ShiftSituation(
+                    state = it.getString("cooperative_state"),
+                    flyingTeam = it.getString("shift_type") == "ftop",
+                    teamPoints = it.decimal("final_standard_point"),
+                    advancePoints = it.decimal("final_ftop_point"),
+                    alertEnd = it.date("date_alert_stop"),
+                    delayEnd = it.date("date_delay_stop"),
+                )
+            }
+        }
+
+    /**
+     * The shifts not over at [now] that [partnerId] is expected at, soonest first.
+     *
+     * A `waiting` registration is either offered for exchange (the member is
+     * still expected) or covered by a leave: the latter is left out. Technical
+     * registrations only hold the flying team's members, who have no fixed shift.
+     */
+    suspend fun upcomingShifts(
+        partnerId: Int,
+        now: LocalDateTime,
+    ): List<Shift> =
+        dataSource.withConnection { db ->
+            db.query(
+                """
+                SELECT r.id, s.name, s.date_begin, s.date_end,
+                       COALESCE(r.exchange_state = 'in_progress', FALSE) AS exchange_pending
+                  FROM shift_registration r
+                  JOIN shift_shift s ON s.id = r.shift_id
+                 WHERE r.partner_id = ?
+                   AND s.date_end > ?
+                   AND (r.state IN ('open', 'draft', 'replacing') OR (r.state = 'waiting' AND r.exchange_state = 'in_progress'))
+                   AND NOT COALESCE(r.is_technical, FALSE)
+                   AND COALESCE(s.active, TRUE)
+                   AND s.state <> 'cancel'
+                 ORDER BY s.date_begin, r.id
+                """,
+                partnerId,
+                now,
+            ) {
+                Shift(
+                    id = it.getInt("id"),
+                    name = it.getString("name"),
+                    start = it.dateTime("date_begin")!!,
+                    end = it.dateTime("date_end")!!,
+                    exchangePending = it.bool("exchange_pending"),
+                )
+            }
+        }
+
+    /** The last change the copy knows of, to tell how old it is: only when [hasShifts]. */
+    suspend fun lastChange(): LocalDateTime? =
+        dataSource.withConnection { db ->
+            db.queryOne(
+                """
+                SELECT GREATEST((SELECT MAX(write_date) FROM res_partner),
+                                (SELECT MAX(write_date) FROM shift_registration),
+                                (SELECT MAX(write_date) FROM pos_order)) AS changed
+                """,
+            ) { it.dateTime("changed") }
         }
 
     /** Paid tickets of [partnerIds] since [since], after [after] in (change date, id) order. */

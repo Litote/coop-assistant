@@ -3,6 +3,7 @@ import 'package:coop_assistant/presentation/catalogue/catalogue_view.dart';
 import 'package:coop_assistant/presentation/orders/orders_view.dart';
 import 'package:coop_assistant/presentation/rebuy/rebuy_screen.dart';
 import 'package:coop_assistant/presentation/session/session_cubit.dart';
+import 'package:coop_assistant/presentation/shifts/shifts_view.dart';
 import 'package:coop_assistant/presentation/shopping/shopping_list_cubit.dart';
 import 'package:coop_assistant/presentation/shopping/shopping_list_view.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -18,56 +19,73 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  static const _titles = ['Visites', 'Ma liste', 'À racheter', 'Catalogue'];
+  static const _titles = ['Visites', 'Ma liste', 'À racheter', 'Catalogue', 'Mes créneaux'];
   var _tab = 0;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: Text(_titles[_tab]),
-      actions: [
-        PopupMenuButton<void>(
-          key: const ValueKey('account-menu'),
-          itemBuilder: (context) => [
-            PopupMenuItem(onTap: () => context.push('/about'), child: const Text('À propos')),
-            PopupMenuItem(onTap: () => context.read<SessionCubit>().logout(), child: const Text('Se déconnecter')),
-          ],
-        ),
-      ],
-    ),
-    // The tabs stay alive: switching back keeps the search and the scroll position.
-    body: Column(
-      children: [
-        const _ServerUnreachableBanner(),
-        Expanded(
-          child: IndexedStack(
-            index: _tab,
-            children: const [OrdersView(), ShoppingListTab(), RebuyView(), CatalogueView()],
+  Widget build(BuildContext context) {
+    // The features are read again at start-up: the last tab may come, or go, afterwards.
+    final hasShifts = context.select<SessionCubit, bool>(
+      (session) => switch (session.state) {
+        SessionLoggedIn(:final session) => session.server.features.contains('shifts'),
+        _ => false,
+      },
+    );
+    final tab = !hasShifts && _tab == _titles.length - 1 ? 0 : _tab;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(_titles[tab]),
+        actions: [
+          PopupMenuButton<void>(
+            key: const ValueKey('account-menu'),
+            itemBuilder: (context) => [
+              PopupMenuItem(onTap: () => context.push('/about'), child: const Text('À propos')),
+              PopupMenuItem(onTap: () => context.read<SessionCubit>().logout(), child: const Text('Se déconnecter')),
+            ],
           ),
-        ),
-      ],
-    ),
-    bottomNavigationBar: NavigationBar(
-      selectedIndex: _tab,
-      onDestinationSelected: (tab) => setState(() => _tab = tab),
-      destinations: [
-        const NavigationDestination(icon: Icon(Icons.receipt_long_outlined), label: 'Visites'),
-        NavigationDestination(
-          // How many lines are still to buy.
-          icon: BlocBuilder<ShoppingListCubit, ShoppingListView>(
-            builder: (context, list) => Badge(
-              isLabelVisible: list.toBuy.isNotEmpty,
-              label: Text('${list.toBuy.length}'),
-              child: const Icon(Icons.checklist),
+        ],
+      ),
+      // The tabs stay alive: switching back keeps the search and the scroll position.
+      body: Column(
+        children: [
+          const _ServerUnreachableBanner(),
+          Expanded(
+            child: IndexedStack(
+              index: tab,
+              children: [
+                const OrdersView(),
+                const ShoppingListTab(),
+                const RebuyView(),
+                const CatalogueView(),
+                if (hasShifts) const ShiftsView(),
+              ],
             ),
           ),
-          label: 'Liste',
-        ),
-        const NavigationDestination(icon: Icon(Icons.replay), label: 'À racheter'),
-        const NavigationDestination(icon: Icon(Icons.storefront_outlined), label: 'Catalogue'),
-      ],
-    ),
-  );
+        ],
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: tab,
+        onDestinationSelected: (tab) => setState(() => _tab = tab),
+        destinations: [
+          const NavigationDestination(icon: Icon(Icons.receipt_long_outlined), label: 'Visites'),
+          NavigationDestination(
+            // How many lines are still to buy.
+            icon: BlocBuilder<ShoppingListCubit, ShoppingListView>(
+              builder: (context, list) => Badge(
+                isLabelVisible: list.toBuy.isNotEmpty,
+                label: Text('${list.toBuy.length}'),
+                child: const Icon(Icons.checklist),
+              ),
+            ),
+            label: 'Liste',
+          ),
+          const NavigationDestination(icon: Icon(Icons.replay), label: 'À racheter'),
+          const NavigationDestination(icon: Icon(Icons.storefront_outlined), label: 'Catalogue'),
+          if (hasShifts) const NavigationDestination(icon: Icon(Icons.event_available_outlined), label: 'Créneaux'),
+        ],
+      ),
+    );
+  }
 }
 
 /// Shown once the cooperative's address has stopped answering for a while: it

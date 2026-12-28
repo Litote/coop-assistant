@@ -19,6 +19,8 @@ import java.time.format.DateTimeFormatter
 
 private fun invalidCursor() = ApiException(HttpStatusCode.BadRequest, "INVALID_CURSOR", "Unknown cursor.")
 
+private val ODOO_DATETIME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+
 /** The final position a cursor may point to: [key], held back by the safety margin. */
 private fun settled(
     key: Key,
@@ -123,10 +125,6 @@ class PurchaseService(
             .digest("${partners.joinToString(",")};$historyMonths".toByteArray())
             .take(8)
             .joinToString("") { "%02x".format(it) }
-
-    private companion object {
-        val ODOO_DATETIME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
-    }
 }
 
 /** The products sold at the till, with their public price taxes included. */
@@ -251,5 +249,64 @@ class RankingService(
 
     private companion object {
         val MONTH: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM")
+    }
+}
+
+/**
+ * The member's upcoming shifts, points and status. Leaves are never told: a
+ * member on leave and an exempted one get the same status, and the shifts a
+ * leave covers are left out by [OdooDatabase.upcomingShifts].
+ */
+class ShiftService(
+    private val odoo: OdooDatabase,
+    private val clock: Clock,
+) {
+    suspend fun shifts(member: Member): ShiftsBody {
+        if (!odoo.hasShifts()) {
+            throw ApiException(HttpStatusCode.NotFound, "NOT_FOUND", "This cooperative's shifts are not available.")
+        }
+        val situation = odoo.shiftSituation(member.partner.id)
+        val shifts = odoo.upcomingShifts(member.partner.id, LocalDateTime.now(clock.withZone(ZoneOffset.UTC)))
+        return ShiftsBody(
+            updatedAt = odoo.lastChange()?.let(ODOO_DATETIME::format),
+            status = STATUSES[situation?.state],
+            statusUntil =
+                when (situation?.state) {
+                    "alert" -> situation.alertEnd
+                    "delay" -> situation.delayEnd
+                    else -> null
+                }?.toString(),
+            points =
+                ShiftPointsBody(
+                    team = situation?.teamPoints?.takeUnless { situation.flyingTeam }?.toDouble(),
+                    advance = situation?.advancePoints?.toDouble() ?: 0.0,
+                ),
+            shifts =
+                shifts.map {
+                    ShiftBody(
+                        id = it.id,
+                        name = it.name,
+                        start = ODOO_DATETIME.format(it.start),
+                        end = ODOO_DATETIME.format(it.end),
+                        exchangePending = it.exchangePending,
+                    )
+                },
+        )
+    }
+
+    private companion object {
+        /** `res_partner.cooperative_state` as the API gives it; any other state is served as unknown. */
+        val STATUSES =
+            mapOf(
+                "up_to_date" to "up_to_date",
+                "alert" to "alert",
+                "delay" to "delay",
+                "suspended" to "suspended",
+                "unsubscribed" to "unsubscribed",
+                "blocked" to "contact_office",
+                "unpayed" to "contact_office",
+                "vacation" to "no_shift_due",
+                "exempted" to "no_shift_due",
+            )
     }
 }

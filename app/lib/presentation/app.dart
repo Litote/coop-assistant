@@ -22,6 +22,7 @@ import 'package:coop_assistant/presentation/product/product_screen.dart';
 import 'package:coop_assistant/presentation/rebuy/rebuy_cubit.dart';
 import 'package:coop_assistant/presentation/server/server_screen.dart';
 import 'package:coop_assistant/presentation/session/session_cubit.dart';
+import 'package:coop_assistant/presentation/shifts/shifts_cubit.dart';
 import 'package:coop_assistant/presentation/shopping/shopping_list_cubit.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -108,6 +109,11 @@ class _CoopAssistantAppState extends State<CoopAssistantApp> {
                 create: (context) =>
                     CatalogueCubit(session: session, products: widget.products, onUnauthorized: widget.session.expire)
                       ..refresh(),
+              ),
+              // Created with its tab, only when the server has the feature.
+              BlocProvider(
+                create: (context) =>
+                    ShiftsCubit(session: session, api: widget.api, onUnauthorized: widget.session.expire)..refresh(),
               ),
               BlocProvider(
                 create: (context) => ShoppingListCubit(shoppingList: widget.shoppingList, products: widget.products),

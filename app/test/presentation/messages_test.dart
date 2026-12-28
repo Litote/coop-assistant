@@ -1,3 +1,4 @@
+import 'package:coop_assistant/domain/shifts/member_shifts.dart';
 import 'package:coop_assistant/presentation/common/messages.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -20,6 +21,18 @@ void main() {
   test('the server-only errors have their own message', () {
     expect(errorMessage('NOT_A_MEMBER'), contains('coopérateurs'));
     expect(errorMessage('SERVICE_UNAVAILABLE'), contains('mise à jour'));
+  });
+
+  test('points always say their sign', () {
+    expect([pointsLabel(2), pointsLabel(0), pointsLabel(-1)], ['+2', '0', '−1']);
+  });
+
+  test('every shift status has its own words, and the deadline when there is one', () {
+    expect({for (final status in ShiftStatus.values) shiftStatusLabel(status)}, hasLength(ShiftStatus.values.length));
+    expect(shiftStatusDetail(ShiftStatus.upToDate, null), isNull);
+    expect(shiftStatusDetail(ShiftStatus.alert, DateTime(2027, 1, 12)), 'À rattraper avant le 12 janvier 2027.');
+    expect(shiftStatusDetail(ShiftStatus.delay, null), contains('Rattrapez'));
+    expect(shiftStatusDetail(ShiftStatus.suspended, null), contains('bureau des membres'));
   });
 
   test('an unknown error shows its code', () {
