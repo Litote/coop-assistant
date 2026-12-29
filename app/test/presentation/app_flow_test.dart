@@ -619,7 +619,8 @@ void main() {
       expect(find.text('de 14:15 à 17:15 · demain'), findsOneWidget);
       expect(find.textContaining('votre présence reste attendue'), findsOneWidget);
       expect(find.text('À rattraper avant le 12 janvier 2027.'), findsOneWidget);
-      expect(find.text('−1'), findsOneWidget);
+      expect(find.widgetWithText(ListTile, 'Services à rattraper'), findsOneWidget);
+      expect(find.text('1'), findsOneWidget);
       expect(find.text('+2'), findsOneWidget);
       expect(find.textContaining('CLun-1'), findsNothing);
       await tester.drag(find.byType(ShiftsView), const Offset(0, -600));
@@ -639,7 +640,20 @@ void main() {
       expect(find.text('Aucun service prévu.'), findsOneWidget);
       expect(find.text('Vous êtes à jour'), findsOneWidget);
       expect(find.text("Compteur de l'équipe volante"), findsOneWidget);
-      expect(find.text('Compteur de votre équipe'), findsNothing);
+      expect(find.text('Services à rattraper'), findsNothing);
+    });
+
+    testWidgets('a member who is up to date sees no shift to catch up', (tester) async {
+      when(() => api.shifts(any())).thenAnswer(
+        (_) async => const MemberShifts(shifts: [], teamPoints: 0, advancePoints: 1, status: ShiftStatus.upToDate),
+      );
+      await pumpApp(tester);
+      await openShiftsTab(tester);
+
+      expect(find.text('Vous êtes à jour'), findsOneWidget);
+      expect(find.text('Services à rattraper'), findsNothing);
+      expect(find.widgetWithText(ListTile, "Services d'avance"), findsOneWidget);
+      expect(find.text('+1'), findsOneWidget);
     });
 
     testWidgets('a failure is explained, then retried', (tester) async {
