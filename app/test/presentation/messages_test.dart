@@ -25,6 +25,7 @@ void main() {
 
   test('points always say their sign', () {
     expect([pointsLabel(2), pointsLabel(0), pointsLabel(-1)], ['+2', '0', '−1']);
+    expect([countLabel(2), countLabel(0.5)], ['2', '0,5']);
   });
 
   test('every shift status has its own words, and the deadline when there is one', () {

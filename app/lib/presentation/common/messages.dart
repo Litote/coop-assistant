@@ -171,6 +171,9 @@ String daysUntilLabel(int days) => switch (days) {
 /// "1 décembre 2026 à 21:54", in the device's time.
 String dateTimeLabel(DateTime instant) => '${longDayLabel(instant.toLocal())} à ${timeLabel(instant)}';
 
+/// "2", "0,5".
+String countLabel(double count) => _quantityFormat.format(count);
+
 /// "+2", "0", "−1".
 String pointsLabel(double points) => switch (points) {
   0 => '0',

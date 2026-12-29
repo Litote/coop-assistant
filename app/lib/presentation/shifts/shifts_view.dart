@@ -183,7 +183,9 @@ class _StatusTile extends StatelessWidget {
   }
 }
 
-/// The points: nothing for who has no team.
+/// The points: nothing for who has no team. The regular team's counter is the
+/// member's own debt: shown only when there are shifts to catch up, as the
+/// status already tells who is up to date.
 class _Counters extends StatelessWidget {
   const _Counters({required this.team, required this.advance});
 
@@ -193,29 +195,28 @@ class _Counters extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Column(
     children: [
-      if (team case final points?)
+      if (team case final points? when points < 0)
         ListTile(
-          leading: const Icon(Icons.groups_outlined),
-          title: const Text('Compteur de votre équipe'),
-          subtitle: Text(points < 0 ? 'Négatif : vous avez des services à rattraper' : '0 quand vous êtes à jour'),
-          trailing: _Points(points),
+          leading: const Icon(Icons.event_busy_outlined),
+          title: const Text('Services à rattraper'),
+          trailing: _Points(countLabel(-points)),
         ),
       if (advance case final points?)
         ListTile(
           leading: const Icon(Icons.savings_outlined),
           title: Text(team == null ? "Compteur de l'équipe volante" : "Services d'avance"),
           subtitle: team == null ? null : const Text('Points gagnés en plus de vos services habituels'),
-          trailing: _Points(points),
+          trailing: _Points(pointsLabel(points)),
         ),
     ],
   );
 }
 
 class _Points extends StatelessWidget {
-  const _Points(this.points);
+  const _Points(this.label);
 
-  final double points;
+  final String label;
 
   @override
-  Widget build(BuildContext context) => Text(pointsLabel(points), style: Theme.of(context).textTheme.titleLarge);
+  Widget build(BuildContext context) => Text(label, style: Theme.of(context).textTheme.titleLarge);
 }
