@@ -88,7 +88,7 @@ class _Shifts extends StatelessWidget {
               subtitle: Text(
                 [
                   shiftHoursLabel(shift.start, shift.end),
-                  shift.name,
+                  shiftNameLabel(shift.name),
                   if (shift.exchangePending) 'échange demandé',
                 ].join(' · '),
               ),
@@ -150,7 +150,7 @@ class _NextShiftCard extends StatelessWidget {
                     '${shiftHoursLabel(shift.start, shift.end)} · ${daysUntilLabel(daysUntil(shift.start, now))}',
                     style: body,
                   ),
-                  Text(shift.name, style: theme.textTheme.bodySmall!.copyWith(color: ink)),
+                  Text(shiftNameLabel(shift.name), style: theme.textTheme.bodySmall!.copyWith(color: ink)),
                   if (shift.exchangePending) ...[
                     const SizedBox(height: 8),
                     Text(
