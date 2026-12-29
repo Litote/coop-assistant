@@ -165,6 +165,11 @@ String articleCountLabel(int count) => count == 1 ? '1 article' : '$count articl
 /// "Lundi 28 décembre 2026", in the device's time.
 String shiftDayLabel(DateTime instant) => _capitalized(_orderDateFormat.format(instant.toLocal()));
 
+final _shortMonthFormat = DateFormat('MMM', 'fr');
+
+/// "déc.", in the device's time.
+String shortMonthLabel(DateTime instant) => _shortMonthFormat.format(instant.toLocal());
+
 /// "de 14:15 à 17:15", in the device's time.
 String shiftHoursLabel(DateTime start, DateTime end) => 'de ${timeLabel(start)} à ${timeLabel(end)}';
 

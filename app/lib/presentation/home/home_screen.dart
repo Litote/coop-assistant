@@ -11,7 +11,21 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// The signed-in member's home: one tab per feature.
+/// The tabs, in the order of the bar.
+enum _HomeTab {
+  shifts('Mes créneaux'),
+  orders('Visites'),
+  shoppingList('Ma liste'),
+  rebuy('À racheter'),
+  catalogue('Catalogue');
+
+  const _HomeTab(this.title);
+
+  final String title;
+}
+
+/// The signed-in member's home: one tab per feature. It opens on the first one,
+/// the shifts when the server has them.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -20,22 +34,27 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  static const _titles = ['Visites', 'Ma liste', 'À racheter', 'Catalogue', 'Mes créneaux'];
-  var _tab = 0;
+  /// `null` until the member picks one.
+  _HomeTab? _picked;
 
   @override
   Widget build(BuildContext context) {
-    // The features are read again at start-up: the last tab may come, or go, afterwards.
+    // The features are read again at start-up: the shifts may come, or go, afterwards.
     final hasShifts = context.select<SessionCubit, bool>(
       (session) => switch (session.state) {
         SessionLoggedIn(:final session) => session.server.features.contains('shifts'),
         _ => false,
       },
     );
-    final tab = !hasShifts && _tab == _titles.length - 1 ? 0 : _tab;
+    final tabs = [
+      for (final tab in _HomeTab.values)
+        if (hasShifts || tab != _HomeTab.shifts) tab,
+    ];
+    final picked = _picked;
+    final tab = tabs.contains(picked) ? picked! : tabs.first;
     return Scaffold(
       appBar: AppBar(
-        title: Text(_titles[tab]),
+        title: Text(tab.title),
         actions: [
           PopupMenuButton<void>(
             key: const ValueKey('account-menu'),
@@ -52,28 +71,30 @@ class _HomeScreenState extends State<HomeScreen> {
           const _ServerUnreachableBanner(),
           Expanded(
             child: IndexedStack(
-              index: tab,
+              index: tab.index,
               children: [
+                // Its place is kept without the feature, so that the others keep their state.
+                if (hasShifts) const ShiftsView() else const SizedBox.shrink(),
                 const OrdersView(),
                 const ShoppingListTab(),
                 const RebuyView(),
                 const CatalogueView(),
-                if (hasShifts) const ShiftsView(),
               ],
             ),
           ),
         ],
       ),
       bottomNavigationBar: NavigationBar(
-        selectedIndex: tab,
-        onDestinationSelected: (tab) {
-          setState(() => _tab = tab);
-          if (tab == _titles.length - 1) {
-            // Only there with the feature. The day may have changed since the last answer.
+        selectedIndex: tabs.indexOf(tab),
+        onDestinationSelected: (index) {
+          setState(() => _picked = tabs[index]);
+          if (tabs[index] == _HomeTab.shifts) {
+            // The day may have changed since the last answer.
             context.read<ShiftsCubit>().refresh();
           }
         },
         destinations: [
+          if (hasShifts) const NavigationDestination(icon: Icon(Icons.event_available_outlined), label: 'Créneaux'),
           const NavigationDestination(icon: Icon(Icons.receipt_long_outlined), label: 'Visites'),
           NavigationDestination(
             // How many lines are still to buy.
@@ -88,7 +109,6 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           const NavigationDestination(icon: Icon(Icons.replay), label: 'À racheter'),
           const NavigationDestination(icon: Icon(Icons.storefront_outlined), label: 'Catalogue'),
-          if (hasShifts) const NavigationDestination(icon: Icon(Icons.event_available_outlined), label: 'Créneaux'),
         ],
       ),
     );

@@ -8,7 +8,7 @@
 A free shopping assistant for cooperative supermarkets running Odoo: shopping
 list, price tracking and "time to buy again" suggestions computed from a
 member's own purchases, and the member's next shifts, points and status when the
-cooperative's server gives them.
+cooperative's server gives them: the app then opens on them.
 
 | Path | Content |
 |------|---------|
