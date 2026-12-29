@@ -3,7 +3,7 @@
 A small Kotlin/Ktor server that serves the app's API ([`docs/api.md`](../docs/api.md))
 from a **copy of an Odoo 12 database restored every night**, for cooperatives that
 cannot install the `coop_shopping_api` module. The app works the same with either:
-the member types this server's address instead of Odoo's.
+the member picks the cooperative in the app's list, or types this server's address instead of Odoo's.
 
 ```
 App ──HTTPS──▶ Caddy ──▶ server 127.0.0.1:8080 ──SELECT──▶ PostgreSQL "odoo_copy" (restored nightly)

@@ -106,6 +106,14 @@ Actions are pinned to a commit SHA; shared steps come from
 
 The distribution workflows read theirs from environments: see below.
 
+## Adding a cooperative
+
+At first launch, the mobile app lists the known cooperatives; members of any other one type its address.
+To add one, add its name and its server's address (`https`, no trailing slash) to
+`app/lib/domain/cooperatives/known_cooperatives.dart`, in alphabetical order. The logo is optional: a small PNG
+readable on white, in `app/assets/cooperatives/`, used with the cooperative's agreement. The list is
+part of the app: a change reaches members with the next release.
+
 ## Mobile distribution
 
 Testers get the Android app through Firebase App Distribution and the iOS app through TestFlight.
@@ -120,7 +128,8 @@ Each workflow runs in a GitHub environment (**Settings → Environments**) that 
 Restrict both environments to the `main` branch and the `v*` tags.
 
 `DEFAULT_SERVER_ADDRESS`, optional in both, is the cooperative's address offered at first launch
-(e.g. `https://membres.macoop.fr`); the member can still change it. It is a secret only to keep it
+(e.g. `https://membres.macoop.fr`), needed only for a cooperative missing from the app's list (see
+[Adding a cooperative](#adding-a-cooperative)); the member can still change it. It is a secret only to keep it
 out of the public logs: it can be read in the app. Locally, pass it with
 `--dart-define=DEFAULT_SERVER_ADDRESS=…`.
 
