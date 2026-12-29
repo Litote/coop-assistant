@@ -95,7 +95,14 @@ String percentLabel(double fraction) => _percentFormat.format(fraction);
 
 /// "+12 % par rapport à octobre", "−5 % par rapport à décembre".
 String changeLabel(double change, DateTime previousMonth) =>
-    '${change < 0 ? '−' : '+'}${_percentFormat.format(change.abs())} par rapport à ${_monthNameFormat.format(previousMonth)}';
+    _changeLabel(change, _monthNameFormat.format(previousMonth));
+
+/// "+12 % par rapport à novembre 2025": the same month, a year before.
+String yearChangeLabel(double change, DateTime sameMonthLastYear) =>
+    _changeLabel(change, _monthFormat.format(sameMonthLastYear));
+
+String _changeLabel(double change, String reference) =>
+    '${change < 0 ? '−' : '+'}${_percentFormat.format(change.abs())} par rapport à $reference';
 
 /// "3 achetés en novembre 2026", "0,75 kg acheté en mai 2025", "rien acheté en juin 2025".
 String boughtInMonthLabel(double quantity, String uom, DateTime month) {

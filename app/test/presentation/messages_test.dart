@@ -18,6 +18,11 @@ void main() {
     expect(dayLabel(DateTime(2024, 11, 2), now: now), '2 nov. 2024');
   });
 
+  test('a change says its sign and its month, with the year when it is another one', () {
+    expect(changeLabel(0.12, DateTime(2026, 10)), matches(r'^\+12\s% par rapport à octobre$'));
+    expect(yearChangeLabel(-0.05, DateTime(2025, 11)), matches(r'^−5\s% par rapport à novembre 2025$'));
+  });
+
   test('the server-only errors have their own message', () {
     expect(errorMessage('NOT_A_MEMBER'), contains('coopérateurs'));
     expect(errorMessage('SERVICE_UNAVAILABLE'), contains('mise à jour'));

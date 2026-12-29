@@ -478,6 +478,24 @@ void main() {
       expect(find.textContaining('1 achat · 0,75 kg au total'), findsOneWidget);
     });
 
+    testWidgets('a month is compared with the month before and the same month last year', (tester) async {
+      final month = DateTime(lastWeek.year, lastWeek.month);
+      final monthBefore = DateTime(month.year, month.month - 1);
+      final lastYear = DateTime(month.year - 1, month.month);
+      servePurchases([
+        line(1, 10, DateTime(month.year, month.month, 1, 12), 5, 'Café moulu 250g', 'Units', 2, 12),
+        line(2, 11, DateTime(monthBefore.year, monthBefore.month, 15, 12), 5, 'Café moulu 250g', 'Units', 2, 10),
+        line(3, 12, DateTime(lastYear.year, lastYear.month, 15, 12), 5, 'Café moulu 250g', 'Units', 4, 16),
+      ]);
+      when(() => api.me(any())).thenAnswer((_) async => _member(consent: true));
+      await pumpApp(tester);
+      await openTab(tester);
+
+      await tap(tester, monthLabel(month));
+      expect(find.text(changeLabel(0.2, monthBefore)), findsOneWidget);
+      expect(find.text(yearChangeLabel(-0.25, lastYear)), findsOneWidget);
+    });
+
     testWidgets("a month's statistics say how much was organic and local", (tester) async {
       when(() => api.me(any())).thenAnswer((_) async => _member(consent: true));
       servePurchases([

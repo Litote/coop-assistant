@@ -166,8 +166,8 @@ class _MonthPicker extends StatelessWidget {
   }
 }
 
-/// A month at a glance: what was spent, against the month before, in how many
-/// tickets. [onTap] makes the card a link.
+/// A month at a glance: what was spent, against the month before and the same
+/// month a year before, in how many tickets. [onTap] makes the card a link.
 class MonthSummaryCard extends StatelessWidget {
   const MonthSummaryCard(
     this.stats, {
@@ -195,6 +195,13 @@ class MonthSummaryCard extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final onCard = scheme.onPrimaryContainer;
+    final DateTime(:year, month: monthOfYear) = stats.month;
+    final changes = [
+      if (stats.change case final change?)
+        _ChangeLine(change, text: changeLabel(change, DateTime(year, monthOfYear - 1))),
+      if (stats.yearChange case final change?)
+        _ChangeLine(change, text: yearChangeLabel(change, DateTime(year - 1, monthOfYear))),
+    ];
     return Card.filled(
       margin: margin,
       color: scheme.primaryContainer,
@@ -218,20 +225,10 @@ class MonthSummaryCard extends StatelessWidget {
                 priceLabel(stats.total),
                 style: theme.textTheme.displaySmall!.copyWith(color: onCard, fontWeight: FontWeight.w700),
               ),
-              if (stats.change case final change?) ...[
+              if (changes.isNotEmpty) ...[
                 const SizedBox(height: 4),
-                Row(
-                  children: [
-                    Icon(change >= 0 ? Icons.trending_up : Icons.trending_down, size: 18, color: onCard),
-                    const SizedBox(width: 6),
-                    Flexible(
-                      child: Text(
-                        changeLabel(change, DateTime(stats.month.year, stats.month.month - 1)),
-                        style: theme.textTheme.bodyMedium!.copyWith(color: onCard),
-                      ),
-                    ),
-                  ],
-                ),
+                // Side by side, or one under the other when the card is narrow.
+                Wrap(spacing: 16, runSpacing: 4, children: changes),
               ],
               const SizedBox(height: 16),
               Row(
@@ -263,6 +260,30 @@ class MonthSummaryCard extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// How the month's spending moved from another month, in the card's ink.
+class _ChangeLine extends StatelessWidget {
+  const _ChangeLine(this.change, {required this.text});
+
+  final double change;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = theme.colorScheme.onPrimaryContainer;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(change >= 0 ? Icons.trending_up : Icons.trending_down, size: 18, color: color),
+        const SizedBox(width: 6),
+        Flexible(
+          child: Text(text, style: theme.textTheme.bodyMedium!.copyWith(color: color)),
+        ),
+      ],
     );
   }
 }
