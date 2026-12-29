@@ -1,5 +1,6 @@
 import 'package:coop_assistant/domain/shifts/member_shifts.dart';
 import 'package:coop_assistant/presentation/common/messages.dart';
+import 'package:coop_assistant/presentation/shifts/shift_scene.dart';
 import 'package:coop_assistant/presentation/shifts/shifts_cubit.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
@@ -82,7 +83,7 @@ class _Shifts extends StatelessWidget {
           ),
           for (final shift in upcoming.skip(1))
             ListTile(
-              leading: const Icon(Icons.event_outlined),
+              leading: CalendarLeaf(day: shift.start, size: 44),
               title: Text(shiftDayLabel(shift.start)),
               subtitle: Text(
                 [
@@ -125,36 +126,43 @@ class _NextShiftCard extends StatelessWidget {
     final shift = this.shift;
     return Card.filled(
       margin: const EdgeInsets.all(12),
+      clipBehavior: Clip.antiAlias,
       color: theme.colorScheme.primaryContainer,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('Prochain service', style: theme.textTheme.labelMedium!.copyWith(color: ink)),
-            const SizedBox(height: 4),
-            if (shift == null)
-              Text('Aucun service prévu.', style: body)
-            else ...[
-              Text(
-                shiftDayLabel(shift.start),
-                style: theme.textTheme.headlineSmall!.copyWith(color: ink, fontWeight: FontWeight.w700),
-              ),
-              Text(
-                '${shiftHoursLabel(shift.start, shift.end)} · ${daysUntilLabel(daysUntil(shift.start, now))}',
-                style: body,
-              ),
-              Text(shift.name, style: theme.textTheme.bodySmall!.copyWith(color: ink)),
-              if (shift.exchangePending) ...[
-                const SizedBox(height: 8),
-                Text(
-                  'Échange demandé : votre présence reste attendue tant que personne n’a repris ce service.',
-                  style: theme.textTheme.bodyMedium!.copyWith(color: ink),
-                ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ShiftScene(day: shift?.start),
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('Prochain service', style: theme.textTheme.labelMedium!.copyWith(color: ink)),
+                const SizedBox(height: 4),
+                if (shift == null)
+                  Text('Aucun service prévu.', style: body)
+                else ...[
+                  Text(
+                    shiftDayLabel(shift.start),
+                    style: theme.textTheme.headlineSmall!.copyWith(color: ink, fontWeight: FontWeight.w700),
+                  ),
+                  Text(
+                    '${shiftHoursLabel(shift.start, shift.end)} · ${daysUntilLabel(daysUntil(shift.start, now))}',
+                    style: body,
+                  ),
+                  Text(shift.name, style: theme.textTheme.bodySmall!.copyWith(color: ink)),
+                  if (shift.exchangePending) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      'Échange demandé : votre présence reste attendue tant que personne n’a repris ce service.',
+                      style: theme.textTheme.bodyMedium!.copyWith(color: ink),
+                    ),
+                  ],
+                ],
               ],
-            ],
-          ],
-        ),
+            ),
+          ),
+        ],
       ),
     );
   }

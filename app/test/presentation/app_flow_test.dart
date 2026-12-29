@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:coop_assistant/data/auth/session_store.dart';
 import 'package:coop_assistant/data/local/app_database.dart';
 import 'package:coop_assistant/data/network/coop_api.dart';
@@ -18,6 +20,7 @@ import 'package:coop_assistant/presentation/common/label_badges.dart';
 import 'package:coop_assistant/presentation/common/messages.dart';
 import 'package:coop_assistant/presentation/product/price_chart.dart';
 import 'package:coop_assistant/presentation/session/session_cubit.dart';
+import 'package:coop_assistant/presentation/shifts/shift_scene.dart';
 import 'package:coop_assistant/presentation/shifts/shifts_view.dart';
 import 'package:drift/drift.dart' show DatabaseConnection;
 import 'package:drift/native.dart';
@@ -113,7 +116,7 @@ void main() {
     await settle(tester);
   }
 
-  /// The app opens on "Visites"; the suggestions are one tab away.
+  /// Without the shifts, the app opens on "Visites"; the suggestions are one tab away.
   Future<void> openRebuyTab(WidgetTester tester) async {
     await tester.tap(find.byIcon(Icons.replay));
     await settle(tester);
@@ -638,7 +641,10 @@ void main() {
       expect(find.textContaining('votre présence reste attendue'), findsOneWidget);
       expect(find.text('À rattraper avant le 12 janvier 2027.'), findsOneWidget);
       expect(find.widgetWithText(ListTile, 'Services à rattraper'), findsOneWidget);
-      expect(find.text('1'), findsOneWidget);
+      expect(
+        find.descendant(of: find.widgetWithText(ListTile, 'Services à rattraper'), matching: find.text('1')),
+        findsOneWidget,
+      );
       expect(find.text('+2'), findsOneWidget);
       expect(find.textContaining('CLun-1'), findsNothing);
       await tester.drag(find.byType(ShiftsView), const Offset(0, -600));
@@ -646,6 +652,39 @@ void main() {
       expect(find.text('de 14:15 à 17:15 · CLun-3'), findsOneWidget);
       expect(find.textContaining('Données du 1 décembre 2026 à 21:54'), findsOneWidget);
       expect(find.textContaining('sur le site de la coopérative'), findsOneWidget);
+    });
+
+    testWidgets('the app opens on the shifts, the first tab, with the day on the calendar', (tester) async {
+      final next = shift(1, 3);
+      when(() => api.shifts(any())).thenAnswer((_) async => MemberShifts(shifts: [next]));
+      await pumpApp(tester);
+
+      expect(find.widgetWithText(AppBar, 'Mes créneaux'), findsOneWidget);
+      expect(find.widgetWithText(CalendarLeaf, '${next.start.day}'), findsOneWidget);
+      final bar = tester.widget<NavigationBar>(find.byType(NavigationBar));
+      expect(bar.selectedIndex, 0);
+      expect((bar.destinations.first as NavigationDestination).label, 'Créneaux');
+
+      await tester.tap(find.text('Visites'));
+      await settle(tester);
+      expect(find.widgetWithText(AppBar, 'Visites'), findsOneWidget);
+    });
+
+    testWidgets('shifts that come after the start-up leave the member on the tab they picked', (tester) async {
+      store.server = _server;
+      final discovered = Completer<CoopServer>();
+      when(() => api.discover(any())).thenAnswer((_) => discovered.future);
+      when(() => api.shifts(any())).thenAnswer((_) async => const MemberShifts(shifts: []));
+      await pumpApp(tester);
+      expect(find.widgetWithText(AppBar, 'Visites'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.storefront_outlined));
+      await settle(tester);
+
+      discovered.complete(withShifts);
+      await settle(tester);
+
+      expect(find.text('Créneaux'), findsOneWidget);
+      expect(find.widgetWithText(AppBar, 'Catalogue'), findsOneWidget);
     });
 
     testWidgets('a member of the flying team without a shift', (tester) async {
