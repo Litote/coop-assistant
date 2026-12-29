@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.2](https://github.com/Litote/coop-assistant/compare/v0.1.1...v0.1.2) (2026-12-29)
+
+
+### Features
+
+* Choose the cooperative from a list at first launch ([#29](https://github.com/Litote/coop-assistant/issues/29)) ([b31c0ce](https://github.com/Litote/coop-assistant/commit/b31c0ceaa0be9c29276146d98db422d0d1f58ecf))
+
 ## [0.1.1](https://github.com/Litote/coop-assistant/compare/v0.1.0...v0.1.1) (2026-12-29)
 
 
