@@ -32,6 +32,8 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/cooperatives/
 
 # Launcher icons, from the sources in icon/: `dart run flutter_launcher_icons`.
 # The web icons are written from the same sources (see icon/README.md).
