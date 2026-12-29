@@ -43,6 +43,7 @@ class MonthStats {
     required this.byProduct,
     this.byLabel = const {},
     this.previousTotal,
+    this.lastYearTotal,
   });
 
   /// First day of the month.
@@ -56,6 +57,9 @@ class MonthStats {
 
   /// The month before's total; `null` when nothing was bought then.
   final double? previousTotal;
+
+  /// The same month's total a year before; `null` when nothing was bought then.
+  final double? lastYearTotal;
 
   /// Most spent first.
   final List<SpendingShare> byCategory;
@@ -72,8 +76,13 @@ class MonthStats {
   double get averageBasket => orderCount == 0 ? 0 : total / orderCount;
 
   /// Change from the month before (0.12 for +12 %); `null` without a month before.
-  double? get change => switch (previousTotal) {
-    final previous? when previous > 0 => total / previous - 1,
+  double? get change => _changeFrom(previousTotal);
+
+  /// Change from the same month a year before; `null` without purchases then.
+  double? get yearChange => _changeFrom(lastYearTotal);
+
+  double? _changeFrom(double? reference) => switch (reference) {
+    final reference? when reference > 0 => total / reference - 1,
     _ => null,
   };
 }
@@ -108,6 +117,7 @@ MonthStats monthStats(
   final months = {for (final group in ordersByMonth(orders)) group.month: group};
   final current = months[month]?.orders ?? const <Order>[];
   final previous = months[DateTime(month.year, month.month - 1)];
+  final lastYear = months[DateTime(month.year - 1, month.month)];
 
   final total = current.fold<double>(0, (sum, order) => sum + order.total);
   final byCategory = <String, double>{};
@@ -140,6 +150,7 @@ MonthStats monthStats(
     orderCount: current.length,
     itemCount: current.fold(0, (sum, order) => sum + order.itemCount),
     previousTotal: previous?.total,
+    lastYearTotal: lastYear?.total,
     byLabel: byLabel,
     byCategory: [
       for (final MapEntry(key: label, value: amount) in byCategory.entries)

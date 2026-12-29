@@ -56,6 +56,20 @@ void main() {
       expect(stats.change, closeTo(19 / 15 - 1, 1e-9));
     });
 
+    test('compares with the same month a year before, when something was bought then', () {
+      final withLastYear = [
+        ...orders,
+        ...ordersOf([_line(8, 14, DateTime(2025, 11, 5, 9), productId: 5, name: 'Café', qty: 5, total: 25)]),
+      ];
+      final stats = monthStats(withLastYear, november, categories);
+      expect(stats.lastYearTotal, 25);
+      expect(stats.yearChange, closeTo(19 / 25 - 1, 1e-9));
+      expect(stats.previousTotal, 15, reason: 'the month before is still compared');
+
+      expect(monthStats(orders, november, categories).lastYearTotal, isNull);
+      expect(monthStats(orders, november, categories).yearChange, isNull);
+    });
+
     test('splits the spending by category, unknown products under "Autres", ties by name', () {
       final stats = monthStats(orders, november, categories);
 
