@@ -44,4 +44,21 @@ void main() {
   test('an unknown error shows its code', () {
     expect(errorMessage('SOMETHING_NEW'), contains('SOMETHING_NEW'));
   });
+
+  test('a shift is named after its week and its kind', () {
+    expect(shiftNameLabel('CSam-07h00 LIVR'), 'Semaine C · Livraison');
+    expect(shiftNameLabel('BMer-10h00 FROM'), 'Semaine B · Fromage');
+    expect(shiftNameLabel('BMer-10h00 VRAC'), 'Semaine B · Vrac');
+    expect(shiftNameLabel('DJeu-10h00 NOEL'), 'Semaine D · Noël');
+    expect(shiftNameLabel('DDim-10h00 INVE'), 'Semaine D · Inventaire');
+    expect(shiftNameLabel('DDim-10h00 AUTRE'), 'Semaine D · AUTRE');
+    expect(shiftNameLabel('CLun-14h15'), 'Semaine C');
+    expect(shiftNameLabel('AMar-9h30 Caisse'), 'Semaine A · Caisse');
+  });
+
+  test('a shift named in another form keeps its name', () {
+    for (final name in ['Inventaire', 'BSam-extra', 'Sam-07h00', '']) {
+      expect(shiftNameLabel(name), name);
+    }
+  });
 }

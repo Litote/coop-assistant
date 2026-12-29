@@ -173,6 +173,30 @@ String shortMonthLabel(DateTime instant) => _shortMonthFormat.format(instant.toL
 /// "de 14:15 à 17:15", in the device's time.
 String shiftHoursLabel(DateTime start, DateTime end) => 'de ${timeLabel(start)} à ${timeLabel(end)}';
 
+/// "CSam-07h00 LIVR": the week of the four-week cycle, the weekday, the time, then the kind of shift if any.
+final _shiftNamePattern = RegExp(
+  r'^([A-D])(?:lun|mar|mer|jeu|ven|sam|dim)\S*?-\d{1,2}h\d{2}(?:\s+(.+))?$',
+  caseSensitive: false,
+);
+
+/// The kinds of shift the cooperative abbreviates; another one is shown as is.
+const _shiftKinds = {'LIVR': 'Livraison', 'FROM': 'Fromage', 'VRAC': 'Vrac', 'NOEL': 'Noël', 'INVE': 'Inventaire'};
+
+/// "Semaine C · Livraison" for "CSam-07h00 LIVR": the day and the time are shown
+/// apart. A name in another form is kept as is.
+String shiftNameLabel(String name) {
+  final match = _shiftNamePattern.firstMatch(name.trim());
+  if (match == null) {
+    return name;
+  }
+  final week = 'Semaine ${match.group(1)!.toUpperCase()}';
+  final kind = match.group(2);
+  if (kind == null) {
+    return week;
+  }
+  return '$week · ${_shiftKinds[kind.toUpperCase()] ?? kind}';
+}
+
 /// "aujourd'hui", "demain", "dans 5 jours".
 String daysUntilLabel(int days) => switch (days) {
   <= 0 => "aujourd'hui",

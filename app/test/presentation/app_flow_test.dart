@@ -601,7 +601,7 @@ void main() {
       final start = DateTime(today.year, today.month, today.day + inDays, 14, 15);
       return Shift(
         id: id,
-        name: 'CLun-$id',
+        name: 'CLun-14h15 n°$id',
         start: start,
         end: start.add(const Duration(hours: 3)),
         exchangePending: exchangePending,
@@ -646,10 +646,10 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('+2'), findsOneWidget);
-      expect(find.textContaining('CLun-1'), findsNothing);
+      expect(find.textContaining('n°1'), findsNothing);
       await tester.drag(find.byType(ShiftsView), const Offset(0, -600));
       await settle(tester);
-      expect(find.text('de 14:15 à 17:15 · CLun-3'), findsOneWidget);
+      expect(find.text('de 14:15 à 17:15 · Semaine C · n°3'), findsOneWidget);
       expect(find.textContaining('Données du 1 décembre 2026 à 21:54'), findsOneWidget);
       expect(find.textContaining('sur le site de la coopérative'), findsOneWidget);
     });
@@ -753,9 +753,9 @@ void main() {
       await pumpApp(tester);
       next = shift(2, 2);
       await openShiftsTab(tester);
-      expect(find.text('CLun-2'), findsOneWidget);
+      expect(find.text('Semaine C · n°2'), findsOneWidget);
 
-      next = Shift(id: 3, name: 'CLun-3', start: today, end: today.add(const Duration(hours: 3)));
+      next = Shift(id: 3, name: 'DLun-14h15 LIVR', start: today, end: today.add(const Duration(hours: 3)));
       [
         AppLifecycleState.inactive,
         AppLifecycleState.hidden,
@@ -766,7 +766,7 @@ void main() {
       ].forEach(tester.binding.handleAppLifecycleStateChanged);
       await settle(tester);
 
-      expect(find.text('CLun-3'), findsOneWidget);
+      expect(find.text('Semaine D · Livraison'), findsOneWidget);
       expect(find.textContaining("aujourd'hui"), findsOneWidget);
     });
 
