@@ -3,7 +3,7 @@ from unittest.mock import patch
 from odoo.tests import tagged
 
 from ..controllers import main
-from .common import API, CoopApiCase, touch
+from .common import API, CoopApiCase, create_pos_order, open_pos_session, touch
 
 # A 1x1 PNG.
 PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
@@ -100,6 +100,9 @@ class TestProducts(CoopApiCase):
                 "labels": [],
                 "weight": 0.25,
                 "volume": None,
+                "created": self.coffee.create_date.date().isoformat(),
+                "last_sale": None,
+                "stock": None,
             },
         )
         carrots = next(product for product in products if product["id"] == self.carrots.id)
@@ -171,6 +174,44 @@ class TestProducts(CoopApiCase):
         _products, cursor = self.all_products()
         self.set_digits("Stock Weight", 3)
         self.assertEqual(self.served(self.coffee, cursor)["weight"], 0.2)
+
+    def test_last_sale_is_the_day_of_the_latest_paid_ticket_of_anyone(self):
+        session = open_pos_session(self.env)
+        for partner, qty, day, state in [
+            (self.alice.partner_id, 1, "2026-03-01", "paid"),
+            (self.bob.partner_id, 1, "2026-03-05", "done"),
+            (self.bob.partner_id, -1, "2026-03-07", "paid"),
+            (self.bob.partner_id, 1, "2026-03-09", "draft"),
+        ]:
+            create_pos_order(self.env, session, partner, [(self.coffee, qty, 4.5)], f"{day} 10:00:00", state)
+        self.assertEqual(self.served(self.coffee)["last_sale"], "2026-03-05")
+        self.assertIsNone(self.served(self.carrots)["last_sale"])
+
+    def test_stock_counts_the_internal_locations(self):
+        stock = self.env.ref("stock.stock_location_stock")
+        shelf = self.env["stock.location"].create({"name": "Shelf", "location_id": stock.id, "usage": "internal"})
+        (self.coffee | self.carrots).write({"is_storable": True})
+        quants = self.env["stock.quant"]
+        quants._update_available_quantity(self.coffee, stock, 10)
+        quants._update_available_quantity(self.coffee, shelf, -2.5)
+        quants._update_available_quantity(self.coffee, self.env.ref("stock.stock_location_customers"), 40)
+        self.assertEqual(self.served(self.coffee)["stock"], 7.5)
+        self.assertEqual(self.served(self.carrots)["stock"], 0)
+
+    def test_a_sale_and_a_stock_move_serve_the_product_again(self):
+        self.carrots.write({"is_storable": True})
+        self._age_products()
+        _products, cursor = self.all_products()
+        self.assertEqual(self.products(cursor)["products"], [])
+        session = open_pos_session(self.env)
+        touch(create_pos_order(self.env, session, self.bob.partner_id, [(self.coffee, 1, 4.5)], "2026-03-05 10:00:00"))
+        self.env["stock.quant"]._update_available_quantity(
+            self.carrots, self.env.ref("stock.stock_location_customers"), 1
+        )
+        touch(self.env["stock.quant"].search([("product_id", "=", self.carrots.id)]))
+        changed = self.products(cursor)
+        self.assertEqual({p["id"] for p in changed["products"]}, {self.coffee.id, self.carrots.id})
+        self.assertEqual(self.products(changed["next_cursor"])["products"], [])
 
     def test_price_includes_taxes(self):
         tax = self.env["account.tax"].create(

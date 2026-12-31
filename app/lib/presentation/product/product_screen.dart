@@ -4,6 +4,7 @@ import 'package:coop_assistant/domain/shopping/shopping_list.dart';
 import 'package:coop_assistant/presentation/common/label_badges.dart';
 import 'package:coop_assistant/presentation/common/messages.dart';
 import 'package:coop_assistant/presentation/common/product_image.dart';
+import 'package:coop_assistant/presentation/common/stock_text.dart';
 import 'package:coop_assistant/presentation/product/price_chart.dart';
 import 'package:coop_assistant/presentation/product/product_cubit.dart';
 import 'package:coop_assistant/presentation/shopping/add_to_list.dart';
@@ -111,6 +112,9 @@ class ProductScreen extends StatelessWidget {
                   Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: LabelBadges(product.labels)),
                 Text(product.category, style: muted),
                 if (product.barcode case final barcode?) Text('Code-barres $barcode', style: muted),
+                if (product.lastSale case final day?)
+                  Text('Dernière vente en magasin le ${fullDayLabel(day)}', style: muted),
+                if (product.stock case final stock?) StockText(stock, uom: product.uom, style: muted),
               ] else
                 Text("Ce produit n'est plus au catalogue.", style: muted),
               if (lastPurchase != null) Text('Dernier achat le ${fullDayLabel(lastPurchase)}', style: muted),

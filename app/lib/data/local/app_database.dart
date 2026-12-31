@@ -66,6 +66,9 @@ class Products extends Table {
   TextColumn get labels => text().map(const LabelsConverter()).withDefault(const Constant(''))();
   RealColumn get weight => real().nullable()();
   RealColumn get volume => real().nullable()();
+  DateTimeColumn get created => dateTime().nullable()();
+  DateTimeColumn get lastSale => dateTime().nullable()();
+  RealColumn get stock => real().nullable()();
 
   /// Not served yet by the sync from scratch in progress, which drops it if it
   /// never is.
@@ -110,7 +113,7 @@ class AppDatabase extends _$AppDatabase {
   );
 
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -135,16 +138,24 @@ class AppDatabase extends _$AppDatabase {
       }
       if (from < 6) {
         await migrator.addColumn(purchaseLines, purchaseLines.labels);
-        // Created above with these columns when coming from the first version.
-        if (from >= 2) {
-          await migrator.addColumn(products, products.labels);
-          await migrator.addColumn(products, products.weight);
-          await migrator.addColumn(products, products.volume);
-          await migrator.addColumn(products, products.stale);
-        }
+        await _addToProducts(migrator, from, [products.labels, products.weight, products.volume, products.stale]);
         // Both feeds again, for the labels of what is already stored.
         await delete(syncCursors).go();
       }
+      if (from < 7) {
+        await _addToProducts(migrator, from, [products.created, products.lastSale, products.stock]);
+        // The catalogue again, for the creation, the last sale and the stock of what is already stored.
+        await (delete(syncCursors)..where((row) => row.feed.equals('products'))).go();
+      }
     },
   );
+
+  /// Coming from the first version, the table was just created with these columns.
+  Future<void> _addToProducts(Migrator migrator, int from, List<GeneratedColumn> columns) async {
+    if (from >= 2) {
+      for (final column in columns) {
+        await migrator.addColumn(products, column);
+      }
+    }
+  }
 }

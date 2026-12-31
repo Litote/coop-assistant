@@ -15,12 +15,15 @@ const _session = Session(
   token: 'tok',
 );
 
-/// Takes out of today's schema what version 6 added.
+/// Takes out of today's schema what versions 6 and 7 added.
 const _withoutLabels = [
   'ALTER TABLE purchase_lines DROP COLUMN labels',
   'ALTER TABLE products DROP COLUMN labels',
   'ALTER TABLE products DROP COLUMN weight',
   'ALTER TABLE products DROP COLUMN volume',
+  'ALTER TABLE products DROP COLUMN created',
+  'ALTER TABLE products DROP COLUMN last_sale',
+  'ALTER TABLE products DROP COLUMN stock',
   'ALTER TABLE products DROP COLUMN stale',
 ];
 

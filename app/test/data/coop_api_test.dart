@@ -322,6 +322,9 @@ void main() {
             'labels': ['organic', 'fair_trade'],
             'weight': 0.25,
             'volume': null,
+            'created': '2024-02-28',
+            'last_sale': '2026-11-28',
+            'stock': -3,
           },
           {
             'id': 3,
@@ -348,6 +351,8 @@ void main() {
     expect((product.uom, product.priceIncl, product.hasImage), ('Units', 4.9, true));
     expect(product.labels, {ProductLabel.organic}, reason: 'a label the app does not know is ignored');
     expect((product.weight, product.volume), (0.25, null));
+    expect(product.created, DateTime(2024, 2, 28));
+    expect((product.lastSale, product.stock), (DateTime(2026, 11, 28), -3.0));
     expect(page.removedIds, [3]);
     expect((page.nextCursor, page.hasMore), ('next', false));
   });

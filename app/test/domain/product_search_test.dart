@@ -49,6 +49,28 @@ void main() {
     expect(_ids(searchProducts(products, labels: {ProductLabel.organic, ProductLabel.local})), [3]);
   });
 
+  test('unsold since a day: created before it, and last sold before it or never', () {
+    Product sold(int id, DateTime? lastSale, {DateTime? created}) => Product(
+      id: id,
+      name: 'Produit $id',
+      category: 'Frais',
+      uom: 'Units',
+      priceIncl: 1,
+      created: created,
+      lastSale: lastSale,
+    );
+    final products = [
+      sold(1, DateTime(2026, 8, 31)),
+      sold(2, DateTime(2026, 9)),
+      sold(3, DateTime(2026, 11, 28)),
+      sold(4, null),
+      sold(5, null, created: DateTime(2026, 8, 31)),
+      sold(6, null, created: DateTime(2026, 9)),
+    ];
+    expect(_ids(searchProducts(products, unsoldSince: DateTime(2026, 9))), [1, 4, 5]);
+    expect(_ids(searchProducts(products)), [1, 2, 3, 4, 5, 6]);
+  });
+
   test('the category narrows the search', () {
     expect(_ids(searchProducts(_products, category: 'Frais')), [3]);
     expect(searchProducts(_products, query: 'café', category: 'Frais'), isEmpty);

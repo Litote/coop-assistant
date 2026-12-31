@@ -45,6 +45,12 @@ private fun fingerprint(text: String): String =
 private fun labelScope(labels: Map<Int, ProductLabel>): String =
     labels.toSortedMap().entries.joinToString(",") { (id, label) -> "$id:${label.code}" }
 
+/**
+ * Changes with the fields a product is served with: a cursor computed for others starts
+ * over, or the products already synced would never get the new ones.
+ */
+private const val CATALOGUE_FIELDS = "created,last_sale,stock"
+
 private fun Set<ProductLabel>?.codes(): List<String> = orEmpty().map(ProductLabel::code)
 
 /** `/me` and the purchase history consent. */
@@ -150,13 +156,14 @@ class CatalogueService(
     ): ProductsBody {
         val now = LocalDateTime.now(clock.withZone(ZoneOffset.UTC))
         val labels = odoo.productLabels(labelNames)
-        val scope = fingerprint(labelScope(labels))
+        val stockReadable = odoo.isStockReadable()
+        val scope = fingerprint("$CATALOGUE_FIELDS;$stockReadable;${labelScope(labels)}")
         val received = cursorText?.let { Cursor.decode(it) ?: throw invalidCursor() }
         val cursor =
             when {
                 received == null -> Cursor(Key.START, bootstrapStart = now)
 
-                // Computed for other labels, or by a server that served none: everything
+                // Computed for other labels or fields, or without the stock: everything
                 // is served again, products out of the catalogue included since the app
                 // may still hold them.
                 received.scope != scope -> Cursor(Key.START)
@@ -167,7 +174,8 @@ class CatalogueService(
         val pricelistId = odoo.posPricelistId()
         // A first sync (all its pages) lists the catalogue only; afterwards,
         // products that left it are served too (inactive) so the app drops them.
-        val rows = odoo.productKeys(cursor.key, company.id, pricelistId, cursor.bootstrapStart != null, limits.productPageSize + 1)
+        val rows =
+            odoo.productKeys(cursor.key, company.id, pricelistId, cursor.bootstrapStart != null, stockReadable, limits.productPageSize + 1)
         val hasMore = rows.size > limits.productPageSize
         val page = rows.take(limits.productPageSize)
         val last = page.lastOrNull()?.key ?: cursor.key
@@ -185,6 +193,8 @@ class CatalogueService(
         val products = odoo.products(page.map { it.key.id }, member.partner.lang).associateBy { it.id }
         val labelsOf = odoo.templateLabels(products.values.map(ProductRow::templateId), labels)
         val withImage = odoo.productsWithImage(products.values)
+        val lastSales = odoo.lastSales(products.keys, company.id)
+        val stocks = if (stockReadable) odoo.stocks(products.keys, company.id) else emptyMap()
         val calculator = TaxCalculator(odoo.taxes(company.id), company.currencyRounding, company.roundGlobally)
         val priced = prices(products.values, pricelistId, now.toLocalDate(), calculator)
         return ProductsBody(
@@ -203,6 +213,9 @@ class CatalogueService(
                         labels = labelsOf[product.templateId].codes(),
                         weight = product.weight?.toDouble(),
                         volume = product.volume?.toDouble(),
+                        created = product.created?.toString(),
+                        lastSale = lastSales[product.id]?.toString(),
+                        stock = stocks[product.id]?.toDouble(),
                     )
                 },
             nextCursor = nextCursor,

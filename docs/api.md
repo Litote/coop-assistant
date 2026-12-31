@@ -77,7 +77,8 @@ Every other route requires `Authorization: Bearer <token>`; otherwise
 {"products": [{"id": 2, "name": "Café moulu 250g", "barcode": "3760000000017",
                "category": "Épicerie", "uom": "Units", "price_incl": 4.9,
                "has_image": true, "active": true,
-               "labels": ["organic"], "weight": 0.25, "volume": null}],
+               "labels": ["organic"], "weight": 0.25, "volume": null,
+               "created": "2024-02-28", "last_sale": "2026-11-28", "stock": 12.0}],
  "next_cursor": "…", "has_more": false}
 ```
 
@@ -88,9 +89,16 @@ Every other route requires `Authorization: Bearer <token>`; otherwise
   server from the cooperative's product labels (see the READMEs).
 - `weight` (kilograms) and `volume` (litres) are those of one `uom`, `null` when the
   cooperative did not fill them in or when they are not precise enough. The app computes the price per kilogram or litre.
-- `labels`, `weight` and `volume` were added after `has_image`: a client must accept
-  products without them.
-- A first sync (no cursor) lists the catalogue. Later syncs serve what changed;
+- `created`: the day (UTC) the product was created in Odoo.
+- `last_sale`: the day (UTC) the shop last sold the product, to anyone; `null` when it
+  never did. Only paid tickets count, and returns do not. It says nothing of the buyer.
+- `stock`: the quantity on hand in the shop's internal locations, in `uom`, as Odoo
+  counts it: it may be wrong, even negative. `null` when Odoo does not track the
+  product's stock, or when the server may not read it.
+- `labels`, `weight` and `volume` were added after `has_image`, then `created`,
+  `last_sale` and `stock`: a client must accept products without them.
+- A first sync (no cursor) lists the catalogue. Later syncs serve what changed, a sale
+  or a stock move included;
   a product that left the catalogue (archived, withdrawn from the till) comes
   with `"active": false`: drop it.
 - Same paging and cursor rules as purchases; products may be served again.

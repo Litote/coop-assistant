@@ -235,6 +235,10 @@ class CoopApi {
               labels: ProductLabel.parse(json['labels'] as List<dynamic>? ?? const []),
               weight: (json['weight'] as num?)?.toDouble(),
               volume: (json['volume'] as num?)?.toDouble(),
+              // Absent on a module older than these three.
+              created: _day(json['created']),
+              lastSale: _day(json['last_sale']),
+              stock: (json['stock'] as num?)?.toDouble(),
             ),
       ],
       removedIds: [
@@ -245,6 +249,8 @@ class CoopApi {
       hasMore: body['has_more'] as bool,
     );
   }
+
+  static DateTime? _day(Object? day) => day is String ? DateTime.parse(day) : null;
 
   /// Address of a product's picture; fetch it with [authHeaders].
   String productImageUrl(Session session, int productId) => '${session.server.apiUrl}/products/$productId/image';

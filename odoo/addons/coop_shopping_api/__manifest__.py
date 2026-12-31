@@ -1,7 +1,7 @@
 {
     "name": "Coop Shopping API",
     "summary": "Thin read API for the cooperative supermarket shopping assistant app",
-    "version": "18.0.1.2.0",
+    "version": "18.0.1.3.0",
     "category": "Point of Sale",
     "license": "AGPL-3",
     "author": "coop-assistant contributors",

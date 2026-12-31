@@ -944,6 +944,84 @@ class ApiTest {
         }
 
     @Test
+    fun `products carry the days of their creation and last sale, and their stock`() =
+        api {
+            val token = client.token("alice@example.org")
+            val products = client.sync("/products", token, "products").first.associateBy { it["barcode"]!!.text }
+
+            fun soldDaysAgo(days: Long) =
+                fixture.generatedAt
+                    .minusDays(days)
+                    .toLocalDate()
+                    .toString()
+            val milk = products.getValue("3760000000031")
+            assertEquals(soldDaysAgo(6), milk["last_sale"]!!.text, "another member's ticket counts, a later return does not")
+            assertEquals(12.5, milk["stock"]!!.jsonPrimitive.double, "the internal locations only")
+            assertEquals(soldDaysAgo(0), milk["created"]!!.text)
+            val soap = products.getValue("3760000000147")
+            assertEquals(soldDaysAgo(15), soap["last_sale"]!!.text, "a cancelled ticket does not count")
+            assertEquals(JsonNull, soap["stock"], "not tracked")
+            val jam = products.getValue("3760000000161")
+            assertEquals(JsonNull, jam["last_sale"])
+            assertEquals(-3.0, jam["stock"]!!.jsonPrimitive.double)
+            assertEquals(0.0, products.getValue("3760000000154")["stock"]!!.jsonPrimitive.double, "tracked, none left")
+        }
+
+    @Test
+    fun `a sale and a stock move serve the product again`() =
+        api {
+            val token = client.token("alice@example.org")
+            val (_, cursor) = client.sync("/products", token, "products")
+            val wine = fixture.productId("3760000000130")
+            val jam = fixture.productId("3760000000161")
+            val later = fixture.generatedAt.plusMinutes(58)
+
+            fun touch(
+                table: String,
+                condition: String,
+                at: java.time.LocalDateTime,
+            ) = fixture.odooConnection().use { db ->
+                db.prepareStatement("UPDATE $table SET write_date = ? WHERE $condition").use {
+                    it.setObject(1, at)
+                    it.executeUpdate()
+                }
+            }
+            val wineOrders = "state = 'done' AND id IN (SELECT order_id FROM pos_order_line WHERE product_id = $wine)"
+            touch("pos_order", wineOrders, later)
+            touch("stock_quant", "product_id = $jam", later)
+            try {
+                val (changed, _) = client.sync("/products", token, "products", cursor)
+                assertEquals(setOf(wine, jam), changed.map { it["id"]!!.jsonPrimitive.int }.toSet())
+            } finally {
+                touch("pos_order", wineOrders, fixture.generatedAt)
+                touch("stock_quant", "product_id = $jam", fixture.generatedAt)
+            }
+        }
+
+    @Test
+    fun `without the stock, the rest is served, and everything again once it is there`() {
+        fun rename(
+            from: String,
+            to: String,
+        ) = fixture.odooConnection().use { it.createStatement().execute("ALTER TABLE $from RENAME TO $to") }
+        api {
+            val token = client.token("alice@example.org")
+            rename("stock_quant", "stock_quant_away")
+            val cursor =
+                try {
+                    val (products, last) = client.sync("/products", token, "products")
+                    assertTrue(products.isNotEmpty() && products.all { it["stock"] == JsonNull })
+                    assertTrue(products.any { it["last_sale"] != JsonNull })
+                    last
+                } finally {
+                    rename("stock_quant_away", "stock_quant")
+                }
+            val again = client.sync("/products", token, "products", cursor).first
+            assertEquals(12.5, again.single { it["barcode"]!!.text == "3760000000031" }["stock"]!!.jsonPrimitive.double)
+        }
+    }
+
+    @Test
     fun `purchase lines carry the labels of their product`() =
         api {
             val token = client.token("alice@example.org")

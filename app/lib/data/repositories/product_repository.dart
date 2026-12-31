@@ -71,6 +71,9 @@ class ProductRepository {
               labels: Value(product.labels),
               weight: Value(product.weight),
               volume: Value(product.volume),
+              created: Value(product.created),
+              lastSale: Value(product.lastSale),
+              stock: Value(product.stock),
               stale: const Value(false),
             ),
         ])
@@ -108,5 +111,8 @@ class ProductRepository {
     labels: row.labels,
     weight: row.weight,
     volume: row.volume,
+    created: row.created,
+    lastSale: row.lastSale,
+    stock: row.stock,
   );
 }

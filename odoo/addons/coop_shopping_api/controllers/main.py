@@ -19,6 +19,7 @@ PAID_STATES = ("paid", "done", "invoiced")
 MAX_DEVICE_NAME = 60
 PRODUCT_MODEL = "product.product"
 TEMPLATE_MODEL = "product.template"
+ORDER_MODEL = "pos.order"
 # A record written by a transaction still open when a sync runs carries a write
 # date older than the cursor that sync hands out, and would never be served.
 # Final cursors therefore never point closer to "now" than this margin: recent
@@ -122,9 +123,10 @@ def _size_digits():
 
 
 def _product_scope(label_tags):
-    """What a catalogue cursor is computed for: the labels, and the precision that
-    decides which weights and volumes are served."""
-    return "{}d{}.{}".format(_label_scope(label_tags), *_size_digits())
+    """What a catalogue cursor is computed for: the labels, the precision that
+    decides which weights and volumes are served, and the fields served (``s``:
+    creation, last sale and stock), or the products already synced would never get the new ones."""
+    return "{}d{}.{}s".format(_label_scope(label_tags), *_size_digits())
 
 
 def _precise(size, digits):
@@ -146,6 +148,8 @@ def _settled(key):
 
 
 _START = (datetime.min, 0)
+# When what the catalogue says of a product last changed (NULLs are ignored).
+_CHANGED = "GREATEST(pp.write_date, pt.write_date, sale.changed, quant.changed)"
 # What makes a product part of the shop's catalogue.
 _IN_CATALOGUE = "pp.active AND pt.active AND pt.available_in_pos AND pt.sale_ok"
 
@@ -239,7 +243,7 @@ class CoopShoppingApi(http.Controller):
         partners = user._coop_app_purchase_partners()
         # Orders are keyed on (write_date, id): an order paid or closed after the
         # client's last call is served (again); the client upserts lines by id.
-        request.env["pos.order"].flush_model()
+        request.env[ORDER_MODEL].flush_model()
         request.env.cr.execute(
             """
             SELECT id, write_date
@@ -270,7 +274,7 @@ class CoopShoppingApi(http.Controller):
         # Explicit sudo: a portal member has no access to point-of-sale records.
         # The orders above are strictly the member's own; only whitelisted
         # purchase fields leave (no cashier, session or payment data).
-        orders = request.env["pos.order"].sudo().browse([row[0] for row in rows])
+        orders = request.env[ORDER_MODEL].sudo().browse([row[0] for row in rows])
         lines = [
             {
                 "id": line.id,
@@ -314,22 +318,43 @@ class CoopShoppingApi(http.Controller):
         company = request.env.company
         request.env[PRODUCT_MODEL].flush_model()
         request.env[TEMPLATE_MODEL].flush_model()
-        # Keyed on the latest of the variant's and the template's write date: the
-        # name and the price live on the template. A first sync (all its pages)
+        request.env[ORDER_MODEL].flush_model()
+        request.env["pos.order.line"].flush_model()
+        request.env["stock.quant"].flush_model()
+        # Keyed on the latest write date of the variant, the template (the name and the
+        # price live there), the sales and the stock. Sales and stock moves before the
+        # cursor do not change what comes after it. The stock of any location counts:
+        # Odoo deletes the shop's emptied quant, but the one the goods went to is
+        # written at the same time. A first sync (all its pages)
         # lists the catalogue only; afterwards, products that left the catalogue
         # are served too (inactive) so the app drops them.
         request.env.cr.execute(
             f"""
-            SELECT pp.id, GREATEST(pp.write_date, pt.write_date) AS changed, ({_IN_CATALOGUE}) AS in_catalogue
+            SELECT pp.id, {_CHANGED} AS changed, ({_IN_CATALOGUE}) AS in_catalogue
               FROM product_product pp
               JOIN product_template pt ON pt.id = pp.product_tmpl_id
-             WHERE (GREATEST(pp.write_date, pt.write_date), pp.id) > (%s, %s)
+              LEFT JOIN (SELECT l.product_id, MAX(o.write_date) AS changed
+                           FROM pos_order o JOIN pos_order_line l ON l.order_id = o.id
+                          WHERE o.write_date >= %s AND o.state = ANY(%s) AND l.qty > 0
+                          GROUP BY l.product_id) sale ON sale.product_id = pp.id
+              LEFT JOIN (SELECT product_id, MAX(write_date) AS changed FROM stock_quant
+                          WHERE write_date >= %s GROUP BY product_id) quant ON quant.product_id = pp.id
+             WHERE ({_CHANGED}, pp.id) > (%s, %s)
                AND (pt.company_id IS NULL OR pt.company_id = %s)
                AND (%s OR ({_IN_CATALOGUE}))
              ORDER BY changed, pp.id
              LIMIT %s
             """,
-            [after[0], after[1], company.id, bootstrap_start is None, PRODUCT_PAGE_SIZE + 1],
+            [
+                after[0],
+                list(PAID_STATES),
+                after[0],
+                after[0],
+                after[1],
+                company.id,
+                bootstrap_start is None,
+                PRODUCT_PAGE_SIZE + 1,
+            ],
         )
         rows = request.env.cr.fetchall()
         has_more = len(rows) > PRODUCT_PAGE_SIZE
@@ -352,6 +377,8 @@ class CoopShoppingApi(http.Controller):
             .browse(list(in_catalogue))
         )
         with_image = self._products_with_image(products)
+        last_sales = self._last_sales(products, company)
+        stocks = self._stocks(products, company)
         return json_response(
             {
                 "products": [
@@ -366,6 +393,9 @@ class CoopShoppingApi(http.Controller):
                         "active": in_catalogue[product.id],
                         "labels": _labels_of(product, label_tags),
                         **self._weight_and_volume(product),
+                        "created": fields.Date.to_string(product.create_date),
+                        "last_sale": last_sales.get(product.id),
+                        "stock": stocks.get(product.id, 0.0) if product.is_storable else None,
                     }
                     for product in products
                 ],
@@ -402,6 +432,39 @@ class CoopShoppingApi(http.Controller):
             for product in products
             if (PRODUCT_MODEL, product.id) in pictured or (TEMPLATE_MODEL, product.product_tmpl_id.id) in pictured
         }
+
+    @staticmethod
+    def _last_sales(products, company):
+        """The day (UTC) the shop last sold each of the ``products``, returns aside.
+
+        Over every member's tickets: only the day leaves, never whose ticket it is.
+        """
+        request.env.cr.execute(
+            """
+            SELECT l.product_id, MAX(o.date_order)
+              FROM pos_order_line l
+              JOIN pos_order o ON o.id = l.order_id
+             WHERE l.product_id = ANY(%s) AND l.qty > 0 AND o.state = ANY(%s) AND o.company_id = %s
+             GROUP BY l.product_id
+            """,
+            [products.ids, list(PAID_STATES), company.id],
+        )
+        return {product_id: fields.Date.to_string(sold) for product_id, sold in request.env.cr.fetchall()}
+
+    @staticmethod
+    def _stocks(products, company):
+        """Quantity on hand of the ``products`` in the shop's internal locations."""
+        request.env.cr.execute(
+            """
+            SELECT q.product_id, SUM(q.quantity)::float
+              FROM stock_quant q
+              JOIN stock_location sl ON sl.id = q.location_id
+             WHERE q.product_id = ANY(%s) AND sl.usage = 'internal' AND sl.company_id = %s
+             GROUP BY q.product_id
+            """,
+            [products.ids, company.id],
+        )
+        return dict(request.env.cr.fetchall())
 
     @staticmethod
     def _weight_and_volume(product):

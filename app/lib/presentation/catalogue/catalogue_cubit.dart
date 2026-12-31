@@ -14,6 +14,7 @@ class CatalogueState {
     this.query = '',
     this.category,
     this.labels = const {},
+    this.unsoldSince,
     this.busy = true,
     this.errorCode,
   });
@@ -27,6 +28,9 @@ class CatalogueState {
 
   /// Labels the products listed must all have.
   final Set<ProductLabel> labels;
+
+  /// Day since which the products listed must not have been sold, if any.
+  final DateTime? unsoldSince;
   final bool busy;
   final String? errorCode;
 
@@ -38,13 +42,18 @@ class CatalogueState {
       if (products.any((product) => product.labels.contains(label))) label,
   };
 
-  List<Product> get visibleProducts => searchProducts(products, query: query, category: category, labels: labels);
+  /// Whether the server gives the last sales: an older one does not.
+  bool get hasLastSales => products.any((product) => product.lastSale != null);
+
+  List<Product> get visibleProducts =>
+      searchProducts(products, query: query, category: category, labels: labels, unsoldSince: unsoldSince);
 
   CatalogueState copyWith({
     List<Product>? products,
     String? query,
     String? Function()? category,
     Set<ProductLabel>? labels,
+    DateTime? Function()? unsoldSince,
     bool? busy,
     String? Function()? errorCode,
   }) => CatalogueState(
@@ -52,6 +61,7 @@ class CatalogueState {
     query: query ?? this.query,
     category: category == null ? this.category : category(),
     labels: labels ?? this.labels,
+    unsoldSince: unsoldSince == null ? this.unsoldSince : unsoldSince(),
     busy: busy ?? this.busy,
     errorCode: errorCode == null ? this.errorCode : errorCode(),
   );
@@ -72,7 +82,12 @@ class CatalogueCubit extends Cubit<CatalogueState> {
         // A category or a label that disappeared from the catalogue no longer filters.
         final category = products.any((product) => product.category == state.category) ? state.category : null;
         final updated = state.copyWith(products: products, category: () => category);
-        emit(updated.copyWith(labels: updated.labels.intersection(updated.availableLabels)));
+        emit(
+          updated.copyWith(
+            labels: updated.labels.intersection(updated.availableLabels),
+            unsoldSince: updated.hasLastSales ? null : () => null,
+          ),
+        );
       }
     });
   }
@@ -101,6 +116,8 @@ class CatalogueCubit extends Cubit<CatalogueState> {
   void search(String query) => emit(state.copyWith(query: query));
 
   void selectCategory(String? category) => emit(state.copyWith(category: () => category));
+
+  void showUnsoldSince(DateTime? day) => emit(state.copyWith(unsoldSince: () => day));
 
   void toggleLabel(ProductLabel label) => emit(
     state.copyWith(labels: state.labels.contains(label) ? state.labels.difference({label}) : {...state.labels, label}),

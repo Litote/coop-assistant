@@ -124,6 +124,20 @@ for english, french, barcode, price, taxes, extra in CATALOGUE:
 products["Ground coffee 250g"].image = png(600, 400, (111, 78, 55))
 products["Milk 1L"].image = png(40, 40, (240, 240, 240))
 
+# Stock: the milk in two internal locations, more jam sold than counted, no honey left.
+# The other products are not tracked.
+stock = env.ref("stock.stock_location_stock")
+backroom = env["stock.location"].create({"name": "Backroom", "location_id": stock.id, "usage": "internal"})
+for name in ("Milk 1L", "Old recipe jam", "Honey 500g"):
+    products[name].type = "product"
+for name, location, quantity in [
+    ("Milk 1L", stock, 10),
+    ("Milk 1L", backroom, 2.5),
+    ("Milk 1L", env.ref("stock.stock_location_customers"), 40),
+    ("Old recipe jam", stock, -3),
+]:
+    env["stock.quant"]._update_available_quantity(products[name], location, quantity)
+
 # The point of sale's pricelist sells the honey at a fixed price.
 config = env.ref("point_of_sale.pos_config_main")
 pricelist = config.pricelist_id
