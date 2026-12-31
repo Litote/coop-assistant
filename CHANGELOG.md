@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.1.3](https://github.com/Litote/coop-assistant/compare/v0.1.2...v0.1.3) (2026-12-31)
+
+
+### Features
+
+* **app:** Copy a product's description, and show a stock of almost nothing as zero ([#34](https://github.com/Litote/coop-assistant/issues/34)) ([141d81b](https://github.com/Litote/coop-assistant/commit/141d81b84c16e6102edbaff04ac216711caf0eef))
+* **app:** Give each screen its address on the web, and copy the link to a product ([#35](https://github.com/Litote/coop-assistant/issues/35)) ([77c45b0](https://github.com/Litote/coop-assistant/commit/77c45b0c69ff5a0d9079f748a9447442f917528a))
+* **app:** Show the week and the kind of a shift in plain words ([#31](https://github.com/Litote/coop-assistant/issues/31)) ([1fb3087](https://github.com/Litote/coop-assistant/commit/1fb3087e376b49197101dab64c4800c3089f6fd0))
+* Show the last sale and stock of products, and filter the unsold ones ([#33](https://github.com/Litote/coop-assistant/issues/33)) ([6b0b969](https://github.com/Litote/coop-assistant/commit/6b0b96985ee660614d83187bf1062ebe30336c33))
+
+
+### Bug Fixes
+
+* Revoke the app's tokens when the password changes ([#37](https://github.com/Litote/coop-assistant/issues/37)) ([df22db7](https://github.com/Litote/coop-assistant/commit/df22db70a561770c628c9bda1a6de02aa251d2cd))
+* **server:** Enforce the limit on login codes, and limit the size of requests ([#36](https://github.com/Litote/coop-assistant/issues/36)) ([7032c95](https://github.com/Litote/coop-assistant/commit/7032c95142a99cf9bdb4011b2bf4f1d7596ba22d))
+
 ## [0.1.2](https://github.com/Litote/coop-assistant/compare/v0.1.1...v0.1.2) (2026-12-29)
 
 
