@@ -44,7 +44,7 @@ entry point runs from the root, with JDK 25 and the Flutter version of
 ./gradlew format        # ktlint (kotlinter) on the server, dart format on the app
 ./gradlew lint          # the same checks, without changing anything, plus flutter analyze
 ./gradlew check         # lint + server tests (Docker for Testcontainers) + app analysis and tests
-./gradlew allSonar      # coverage, SonarCloud scan, quality gate (needs SONAR_TOKEN)
+./gradlew allSonar      # coverage, SonarCloud scan, quality gate (needs systemProp.sonar.token in ~/.gradle/gradle.properties, or SONAR_TOKEN)
 ```
 
 The wrappers of `server/`, `convention/` and `app/` are symbolic links to the
