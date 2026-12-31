@@ -27,7 +27,7 @@
 | **Dependency proposal**    | When adding a library is the cleanest solution, **stop and ask the user explicitly** — name the library, the exact version, and why — instead of working around it. Implement it only after approval. |
 | **Testing**                | When fixing a bug, add the failing test first, THEN fix the bug. Add tests for every logic change. |
 | **API contract**           | Any change to the API updates [`docs/api.md`](docs/api.md), and both sides that serve it: the Odoo module and the server. |
-| **SonarCloud**             | After every code change, run `./gradlew allSonar` from the repository root and fix every issue it reports (project `Litote_coop-assistant`, queried with the `sonarqube` MCP server). |
+| **SonarCloud**             | After every code change, run `./gradlew allSonar` from the repository root and fix every issue it reports (project `Litote_coop-assistant`, queried with the `sonarqube` MCP server). The token is in `~/.gradle/gradle.properties` (`systemProp.sonar.token`): do not skip this step because `SONAR_TOKEN` is not set. |
 | **Imports**                | Use single imports only. |
 | **Language**               | Write all code, comments and documentation in English; the app's interface is in French. |
 | **Visibility**             | Prefer private by default (`private`/`internal` in Kotlin, `_prefix` in Dart). |
