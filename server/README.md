@@ -22,7 +22,7 @@ App ──HTTPS──▶ Caddy ──▶ server 127.0.0.1:8080 ──SELECT─�
 
 | Subject | Rule |
 |---|---|
-| Who may log in | Odoo users whose partner is a cooperator (`is_member`, set by `coop_membership`) or associated with one (`is_associated_people`); others get `403 NOT_A_MEMBER`. Checked again on every call. |
+| Who may log in | Odoo users whose partner is a cooperator (`is_member`, set by `coop_membership`) or associated with one (`is_associated_people`); others get `403 NOT_A_MEMBER`. Checked again on every call. A token works only as long as the password it was issued for: once a copy carries another hash, every device must log in again. |
 | Password | `res_users.password`, passlib `pbkdf2-sha512` (Odoo 12's default). Any other format is refused. |
 | Login throttling | 5 failures per minute per address, 10 per 10 minutes per login (in memory); wrong codes count too. At most 3 codes are sent per account in 15 minutes, those cancelled by 5 wrong attempts included. |
 | Code by email | With `SMTP_HOST` set, the password is followed by a 6-digit code sent to the partner's `email`, else to the login when it is an address (feature `email_code`, see `docs/api.md`). The address is the copy's: a change shows the next day. |

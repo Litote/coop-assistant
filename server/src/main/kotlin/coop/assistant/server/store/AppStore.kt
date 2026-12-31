@@ -11,9 +11,11 @@ import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import javax.sql.DataSource
 
-data class StoredToken(
+class StoredToken(
     val userId: Int,
     val login: String,
+    /** Of the password the token was issued for; `null` for a token older than this check. */
+    val passwordFingerprint: ByteArray?,
 )
 
 /** A login waiting for its emailed code; [attempts] counts this one. */
@@ -41,6 +43,7 @@ class AppStore(
         hash: ByteArray,
         userId: Int,
         login: String,
+        passwordFingerprint: ByteArray?,
         deviceName: String,
         now: Instant,
         expiresAt: Instant,
@@ -48,12 +51,13 @@ class AppStore(
         dataSource.withConnection { db ->
             db.update(
                 """
-                INSERT INTO device_token (token_hash, user_id, login, device_name, created_at, expires_at)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO device_token (token_hash, user_id, login, password_fingerprint, device_name, created_at, expires_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
                 hash,
                 userId,
                 login,
+                passwordFingerprint,
                 deviceName,
                 now.utc(),
                 expiresAt.utc(),
@@ -67,10 +71,28 @@ class AppStore(
         now: Instant,
     ): StoredToken? =
         dataSource.withConnection { db ->
-            db.queryOne("SELECT user_id, login FROM device_token WHERE token_hash = ? AND expires_at > ?", hash, now.utc()) {
-                StoredToken(it.getInt("user_id"), it.getString("login"))
+            db.queryOne(
+                "SELECT user_id, login, password_fingerprint FROM device_token WHERE token_hash = ? AND expires_at > ?",
+                hash,
+                now.utc(),
+            ) {
+                StoredToken(it.getInt("user_id"), it.getString("login"), it.getBytes("password_fingerprint"))
             }
         }
+
+    /** Ties a token issued before passwords were tracked to the current one. */
+    suspend fun setPasswordFingerprint(
+        hash: ByteArray,
+        fingerprint: ByteArray,
+    ) {
+        dataSource.withConnection { db ->
+            db.update(
+                "UPDATE device_token SET password_fingerprint = ? WHERE token_hash = ? AND password_fingerprint IS NULL",
+                fingerprint,
+                hash,
+            )
+        }
+    }
 
     suspend fun deleteToken(hash: ByteArray) {
         dataSource.withConnection { db -> db.update("DELETE FROM device_token WHERE token_hash = ?", hash) }

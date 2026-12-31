@@ -35,6 +35,8 @@ The app must tolerate a module older than itself: it only uses what `features` l
 
 - The token is an Odoo API key of scope `coop_app`, valid 365 days, one per device.
   It cannot be used on any other Odoo interface.
+- Changing the account's password revokes all its tokens (`401 UNAUTHORIZED`): at once with the
+  Odoo module, once the next copy is loaded with the server.
 - `401 INVALID_CREDENTIALS` (Odoo's login cooldown applies), `400 INVALID_PAYLOAD`,
   `403 MFA_NOT_SUPPORTED` for accounts with two-factor authentication.
 - `403 NOT_A_MEMBER` (server only): the account is not a cooperator's, nor

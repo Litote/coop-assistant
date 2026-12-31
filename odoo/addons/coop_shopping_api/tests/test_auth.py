@@ -76,6 +76,30 @@ class TestAuth(CoopApiCase):
         self.assertEqual(self.get(f"{API}/me", phone).status_code, 401)
         self.assertEqual(self.get(f"{API}/me", tablet).status_code, 200)
 
+    def test_changing_the_password_revokes_the_tokens_of_the_account(self):
+        phone = self.login("alice@example.org", "alice-password-1")
+        tablet = self.login("alice@example.org", "alice-password-1")
+        bob = self.login("bob@example.org", "bob-password-1")
+        rpc_key = self.env(user=self.alice, su=True)["res.users.apikeys"]._generate(
+            "rpc", "rpc key", fields.Datetime.add(fields.Datetime.now(), days=1)
+        )
+        self.alice.password = "alice-password-2"
+        self.env.flush_all()
+        self.assertEqual(self.get(f"{API}/me", phone).status_code, 401)
+        self.assertEqual(self.get(f"{API}/me", tablet).status_code, 401)
+        self.assertEqual(self.get(f"{API}/me", bob).status_code, 200)
+        # The keys of other uses are Odoo's business.
+        self.assertEqual(
+            self.env["res.users.apikeys"].sudo()._check_credentials(scope="rpc", key=rpc_key), self.alice.id
+        )
+        self.assertEqual(self.get(f"{API}/me", self.login("alice@example.org", "alice-password-2")).status_code, 200)
+
+    def test_a_member_changing_their_own_password_revokes_their_tokens(self):
+        token = self.login("alice@example.org", "alice-password-1")
+        self.env["res.users"].with_user(self.alice).change_password("alice-password-1", "alice-password-2")
+        self.env.flush_all()
+        self.assertEqual(self.get(f"{API}/me", token).status_code, 401)
+
     def test_cors_lets_another_origin_send_the_token(self):
         preflight = self.opener.options(
             self.base_url() + f"{API}/me",
