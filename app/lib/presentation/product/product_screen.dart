@@ -1,3 +1,4 @@
+import 'package:coop_assistant/domain/model/product.dart';
 import 'package:coop_assistant/domain/prices/price_history.dart';
 import 'package:coop_assistant/domain/prices/reference_price.dart';
 import 'package:coop_assistant/domain/shopping/shopping_list.dart';
@@ -8,6 +9,7 @@ import 'package:coop_assistant/presentation/common/stock_text.dart';
 import 'package:coop_assistant/presentation/product/price_chart.dart';
 import 'package:coop_assistant/presentation/product/product_cubit.dart';
 import 'package:coop_assistant/presentation/shopping/add_to_list.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -21,7 +23,17 @@ class ProductScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) => BlocBuilder<ProductCubit, ProductState>(
     builder: (context, state) => Scaffold(
-      appBar: AppBar(title: Text(state.name ?? 'Produit')),
+      appBar: AppBar(
+        title: Text(state.name ?? 'Produit'),
+        actions: [
+          if (state.product case final product?)
+            IconButton(
+              tooltip: 'Copier la description',
+              icon: const Icon(Icons.copy),
+              onPressed: () => _copyDescription(context, product),
+            ),
+        ],
+      ),
       body: !state.loaded
           ? const SizedBox.shrink()
           : state.name == null
@@ -35,6 +47,20 @@ class ProductScreen extends StatelessWidget {
             ),
     ),
   );
+
+  Future<void> _copyDescription(BuildContext context, Product product) async {
+    final messenger = ScaffoldMessenger.of(context);
+    var message = 'Description copiée.';
+    try {
+      await Clipboard.setData(ClipboardData(text: productDescription(product)));
+    } on PlatformException {
+      // A browser may refuse it.
+      message = "La description n'a pas pu être copiée.";
+    }
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
 
   List<Widget> _content(BuildContext context, ProductState state) {
     final theme = Theme.of(context);

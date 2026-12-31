@@ -24,6 +24,7 @@ import 'package:coop_assistant/presentation/shifts/shift_scene.dart';
 import 'package:coop_assistant/presentation/shifts/shifts_view.dart';
 import 'package:drift/drift.dart' show DatabaseConnection;
 import 'package:drift/native.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
@@ -961,6 +962,36 @@ void main() {
       expect(find.textContaining('prix payé'), findsOneWidget);
       expect(find.textContaining('· prix du catalogue'), findsOneWidget);
       expect(find.textContaining('+0,40'), findsOneWidget);
+    });
+
+    testWidgets('copies the description of a product, or says it could not', (tester) async {
+      String? copied;
+      var refused = false;
+      void handle(Future<Object?>? Function(MethodCall call)? handler) =>
+          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, handler);
+      handle((call) async {
+        if (call.method == 'Clipboard.setData') {
+          if (refused) {
+            throw PlatformException(code: 'copy_fail');
+          }
+          copied = (call.arguments as Map<Object?, Object?>)['text'] as String?;
+        }
+        return null;
+      });
+      addTearDown(() => handle(null));
+      await pumpApp(tester);
+      await tap(tester, 'Catalogue');
+      await tap(tester, 'Café moulu 250g');
+
+      await tester.tap(find.byTooltip('Copier la description'));
+      await settle(tester);
+      expect(copied, productDescription(catalogue.first));
+      expect(find.text('Description copiée.'), findsOneWidget);
+
+      refused = true;
+      await tester.tap(find.byTooltip('Copier la description'));
+      await settle(tester);
+      expect(find.text("La description n'a pas pu être copiée."), findsOneWidget);
     });
 
     testWidgets('a suggestion opens its product, even once it left the catalogue', (tester) async {

@@ -1,3 +1,5 @@
+import 'package:coop_assistant/domain/model/product.dart';
+import 'package:coop_assistant/domain/model/product_label.dart';
 import 'package:coop_assistant/domain/shifts/member_shifts.dart';
 import 'package:coop_assistant/presentation/common/messages.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,6 +12,42 @@ void main() {
     expect(quantityLabel(2, 'Unite'), '2');
     expect(unitPriceLabel(4.9, 'Unite'), isNot(contains('Unite')));
     expect(quantityLabel(0.75, 'kg'), '0,75 kg');
+  });
+
+  test('a stock that rounds to zero is zero, not a negative one', () {
+    for (final stock in [-0.004, -1e-12, -0.0, 0.0, 0.004]) {
+      expect(isNegativeStock(stock), isFalse, reason: '$stock');
+      expect(stockLabel(stock, 'kg'), 'Stock estimé : 0 kg', reason: '$stock');
+    }
+    expect(stockLabel(-0.006, 'kg'), 'Stock estimé : indisponible');
+    expect(negativeStockLabel(-0.006, 'kg'), 'Stock actuellement estimé à -0,01 kg');
+    expect(stockLabel(0.49, 'kg'), 'Stock estimé : 0,49 kg');
+  });
+
+  test('the description copied leaves out what is unknown', () {
+    final milk = Product(
+      id: 1,
+      name: 'Pack de lait',
+      category: 'Frais',
+      uom: 'Units',
+      priceIncl: 10.78,
+      barcode: '376',
+      labels: const {ProductLabel.organic},
+      volume: 6,
+      lastSale: DateTime(2026, 11, 27),
+      stock: 6,
+    );
+    expect(productDescription(milk).split('\n'), [
+      'Pack de lait',
+      '${unitPriceLabel(10.78, 'Units')} · ${referencePriceLabel((price: 10.78 / 6, unit: 'L'))}',
+      'Bio',
+      'Frais',
+      'Code-barres 376',
+      'Dernière vente en magasin le 27 nov. 2026',
+      'Stock estimé : 6',
+    ]);
+    const soap = Product(id: 2, name: 'Savon', category: 'Entretien', uom: 'Units', priceIncl: 2.7);
+    expect(productDescription(soap).split('\n'), ['Savon', unitPriceLabel(2.7, 'Units'), 'Entretien']);
   });
 
   test('a day says its year only when it is not this year', () {
