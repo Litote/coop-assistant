@@ -24,8 +24,9 @@ App ──HTTPS──▶ Caddy ──▶ server 127.0.0.1:8080 ──SELECT─�
 |---|---|
 | Who may log in | Odoo users whose partner is a cooperator (`is_member`, set by `coop_membership`) or associated with one (`is_associated_people`); others get `403 NOT_A_MEMBER`. Checked again on every call. |
 | Password | `res_users.password`, passlib `pbkdf2-sha512` (Odoo 12's default). Any other format is refused. |
-| Login throttling | 5 failures per minute per address, 10 per 10 minutes per login (in memory); wrong codes count too. |
+| Login throttling | 5 failures per minute per address, 10 per 10 minutes per login (in memory); wrong codes count too. At most 3 codes are sent per account in 15 minutes, those cancelled by 5 wrong attempts included. |
 | Code by email | With `SMTP_HOST` set, the password is followed by a 6-digit code sent to the partner's `email`, else to the login when it is an address (feature `email_code`, see `docs/api.md`). The address is the copy's: a change shows the next day. |
+| Request size | A body over 16 KiB is refused with `413 PAYLOAD_TOO_LARGE`. |
 | `member_number` | `res_partner.barcode_base`. |
 | Purchases | The household's: the cooperator and their associated people. Each member's tickets are shared only once that member enabled their own history. A change in who is shared restarts the sync (lines are upserted by id). |
 | Shifts | Feature `shifts`, listed when the copy has `coop_shift`'s tables and the role may read them. The member's own only: registrations `open`, `draft` or `replacing`, and `waiting` ones offered for exchange; other `waiting` ones are covered by a leave and left out. Points are `final_standard_point` and `final_ftop_point`. The leave tables are not granted, and `vacation` and `exempted` are served alike. |

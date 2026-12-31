@@ -2,6 +2,7 @@ package coop.assistant.server.store
 
 import coop.assistant.server.db.query
 import coop.assistant.server.db.queryOne
+import coop.assistant.server.db.transaction
 import coop.assistant.server.db.update
 import coop.assistant.server.db.withConnection
 import org.flywaydb.core.Flyway
@@ -78,36 +79,46 @@ class AppStore(
     suspend fun deleteExpiredTokens(now: Instant): Int =
         dataSource.withConnection { db -> db.update("DELETE FROM device_token WHERE expires_at <= ?", now.utc()) }
 
-    /** Records a login waiting for its code, and forgets the challenges older than [forgetBefore]. */
+    /**
+     * Records a login waiting for its code, and forgets the challenges older than [forgetBefore].
+     *
+     * `false`, recording nothing, when the user already has [maxCount] challenges created after
+     * [countSince], expired and cancelled ones included. Logins of one user wait for each other,
+     * so that simultaneous ones cannot all pass the count.
+     */
     suspend fun createChallenge(
         challenge: NewChallenge,
         forgetBefore: Instant,
-    ) {
+        countSince: Instant,
+        maxCount: Int,
+    ): Boolean =
         dataSource.withConnection { db ->
-            db.update("DELETE FROM login_challenge WHERE created_at < ?", forgetBefore.utc())
-            db.update(
-                """
-                INSERT INTO login_challenge (id_hash, code_hash, user_id, login, device_name, created_at, expires_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-                """,
-                challenge.idHash,
-                challenge.codeHash,
-                challenge.userId,
-                challenge.login,
-                challenge.deviceName,
-                challenge.createdAt.utc(),
-                challenge.expiresAt.utc(),
-            )
-        }
-    }
-
-    /** Challenges created for [userId] after [since], expired or not. */
-    suspend fun countChallenges(
-        userId: Int,
-        since: Instant,
-    ): Int =
-        dataSource.withConnection { db ->
-            db.queryOne("SELECT count(*) FROM login_challenge WHERE user_id = ? AND created_at > ?", userId, since.utc()) { it.getInt(1) }!!
+            db.transaction {
+                // Released at the end of the transaction.
+                db.query("SELECT pg_advisory_xact_lock(?, ?)", CHALLENGE_LOCK, challenge.userId) {}
+                db.update("DELETE FROM login_challenge WHERE created_at < ?", forgetBefore.utc())
+                val count =
+                    db.queryOne(
+                        "SELECT count(*) FROM login_challenge WHERE user_id = ? AND created_at > ?",
+                        challenge.userId,
+                        countSince.utc(),
+                    ) { it.getInt(1) } ?: 0
+                if (count >= maxCount) return@transaction false
+                db.update(
+                    """
+                    INSERT INTO login_challenge (id_hash, code_hash, user_id, login, device_name, created_at, expires_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    challenge.idHash,
+                    challenge.codeHash,
+                    challenge.userId,
+                    challenge.login,
+                    challenge.deviceName,
+                    challenge.createdAt.utc(),
+                    challenge.expiresAt.utc(),
+                )
+                true
+            }
         }
 
     /** Counts one more attempt on a challenge that has not expired, and returns it; `null` if there is none. */
@@ -168,6 +179,11 @@ class AppStore(
     }
 
     private fun Instant.utc(): OffsetDateTime = atOffset(ZoneOffset.UTC)
+
+    private companion object {
+        /** First key of the advisory locks taken on a user's challenges; the second is the user's id. */
+        const val CHALLENGE_LOCK = 1
+    }
 }
 
 /** A login waiting for the code sent by email, as [AppStore.createChallenge] records it. */

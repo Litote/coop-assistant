@@ -12,6 +12,9 @@ Two implementations serve this contract:
 Either may answer `503 SERVICE_UNAVAILABLE` while its data cannot be read (the
 server's copy being restored); the app should retry later.
 
+The server answers `413 PAYLOAD_TOO_LARGE` to a body over 16 KiB; the Odoo module leaves
+the limit to Odoo.
+
 ## Discovery
 
 `GET /.well-known/coop-app.json` (public)
@@ -52,6 +55,7 @@ answer is
 - The code is valid 10 minutes and for one token only.
 - `401 INVALID_CODE`: wrong code. After 5 wrong codes, or once expired, `401 CODE_EXPIRED`:
   log in again to receive a new code.
+- A code cancelled by wrong attempts still counts among those sent.
 - On `/login`: `403 NO_EMAIL` when the account has no email address,
   `429 TOO_MANY_CODES` after 3 codes in 15 minutes for one account,
   `503 MAIL_UNAVAILABLE` when the email could not be sent.

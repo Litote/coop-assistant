@@ -108,14 +108,13 @@ class Authenticator(
         val stored =
             store.attemptChallenge(idHash, clock.instant())
                 ?: throw codeExpired("This code has expired. Log in again to receive a new one.")
+        // A cancelled code is kept: it still counts among the codes sent (see createChallenge).
         if (stored.attempts > limits.loginCodeAttempts) {
-            store.deleteChallenge(idHash)
             throw codeExpired("Too many wrong codes. Log in again to receive a new one.")
         }
         if (!MessageDigest.isEqual(codeHash(challenge, code.trim()), stored.codeHash)) {
             throttle.recordFailure(address, stored.login)
             if (stored.attempts >= limits.loginCodeAttempts) {
-                store.deleteChallenge(idHash)
                 throw codeExpired("Too many wrong codes. Log in again to receive a new one.")
             }
             throw ApiException(HttpStatusCode.Unauthorized, "INVALID_CODE", "Wrong code.")
@@ -146,24 +145,27 @@ class Authenticator(
                     "No email address is known for this account: ask the cooperative to add one.",
                 )
         val now = clock.instant()
-        if (store.countChallenges(userId, now - limits.loginCodeWindow) >= limits.loginCodesPerWindow) {
-            throw ApiException(HttpStatusCode.TooManyRequests, "TOO_MANY_CODES", "Too many codes sent, try again in a few minutes.")
-        }
         val challenge = Tokens.generate()
         val code = (random.nextInt(CODE_RANGE)).toString().padStart(CODE_LENGTH, '0')
         val idHash = Tokens.hash(challenge)
-        store.createChallenge(
-            NewChallenge(
-                idHash = idHash,
-                codeHash = codeHash(challenge, code),
-                userId = userId,
-                login = login,
-                deviceName = deviceName,
-                createdAt = now,
-                expiresAt = now + limits.loginCodeValidity,
-            ),
-            forgetBefore = now - maxOf(limits.loginCodeWindow, limits.loginCodeValidity),
-        )
+        val created =
+            store.createChallenge(
+                NewChallenge(
+                    idHash = idHash,
+                    codeHash = codeHash(challenge, code),
+                    userId = userId,
+                    login = login,
+                    deviceName = deviceName,
+                    createdAt = now,
+                    expiresAt = now + limits.loginCodeValidity,
+                ),
+                forgetBefore = now - maxOf(limits.loginCodeWindow, limits.loginCodeValidity),
+                countSince = now - limits.loginCodeWindow,
+                maxCount = limits.loginCodesPerWindow,
+            )
+        if (!created) {
+            throw ApiException(HttpStatusCode.TooManyRequests, "TOO_MANY_CODES", "Too many codes sent, try again in a few minutes.")
+        }
         val coopName = odoo.company().name
         try {
             mailer.send(

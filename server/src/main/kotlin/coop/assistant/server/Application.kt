@@ -29,6 +29,8 @@ import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.application.install
+import io.ktor.server.plugins.PayloadTooLargeException
+import io.ktor.server.plugins.bodylimit.RequestBodyLimit
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.plugins.cors.routing.CORS
 import io.ktor.server.plugins.statuspages.StatusPages
@@ -49,6 +51,9 @@ import java.time.Clock
 
 const val API_VERSION = 1
 const val API_BASE = "/coop_app/v1"
+
+/** The longest request body read, in bytes: the largest legitimate one is a login. */
+const val MAX_BODY_BYTES = 16L * 1024
 
 /** Everything the routes need; built by [main], or by the tests. */
 class Services(
@@ -86,8 +91,15 @@ fun Application.coopApi(services: Services) {
         allowHeader(HttpHeaders.ContentType)
         allowNonSimpleContentTypes = true
     }
+    // Ktor reads a body whole, whatever its size: without a limit, anyone could exhaust the memory.
+    install(RequestBodyLimit) {
+        bodyLimit { MAX_BODY_BYTES }
+    }
     install(StatusPages) {
         exception<ApiException> { call, e -> call.respond(e.status, ErrorBody(ErrorDetail(e.code, e.message))) }
+        exception<PayloadTooLargeException> { call, _ ->
+            call.respond(HttpStatusCode.PayloadTooLarge, ErrorBody(ErrorDetail("PAYLOAD_TOO_LARGE", "The request body is too large.")))
+        }
         exception<Throwable> { call, e ->
             log.error("Unexpected error on {}", call.request.local.uri, e)
             call.respond(HttpStatusCode.InternalServerError, ErrorBody(ErrorDetail("INTERNAL_ERROR", "Unexpected error.")))

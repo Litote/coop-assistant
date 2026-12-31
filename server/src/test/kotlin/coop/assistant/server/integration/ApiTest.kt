@@ -2,6 +2,7 @@ package coop.assistant.server.integration
 
 import coop.assistant.server.DatabaseConfig
 import coop.assistant.server.Limits
+import coop.assistant.server.MAX_BODY_BYTES
 import coop.assistant.server.ServerConfig
 import coop.assistant.server.Services
 import coop.assistant.server.coopApi
@@ -26,6 +27,11 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
+import io.ktor.utils.io.ByteReadChannel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -428,6 +434,29 @@ class ApiTest {
     }
 
     @Test
+    fun `codes cancelled by wrong attempts still count towards the three sent`() =
+        withCode { mailer ->
+            repeat(3) { round ->
+                val challenge = client.challenge("alice@example.org")
+                val wrong = if (mailer.lastCode() == "000000") "000001" else "000000"
+                repeat(5) { attempt -> client.verify(challenge, wrong, address = "192.0.2.${40 + 5 * round + attempt}") }
+            }
+            assertEquals("TOO_MANY_CODES", client.login("alice@example.org").errorCode())
+            assertEquals(3, mailer.sent.size)
+        }
+
+    @Test
+    fun `logins at the same time do not get more than three codes`() =
+        withCode {
+            val statuses =
+                coroutineScope {
+                    List(12) { async(Dispatchers.IO) { client.login("alice@example.org").status } }.awaitAll()
+                }
+            assertEquals(3, statuses.count { it == HttpStatusCode.OK })
+            assertEquals(9, statuses.count { it == HttpStatusCode.TooManyRequests })
+        }
+
+    @Test
     fun `a code that could not be sent is reported and not counted`() =
         withCode { mailer ->
             mailer.down = true
@@ -451,6 +480,30 @@ class ApiTest {
                     }
                 assertEquals(HttpStatusCode.BadRequest, response.status, body)
                 assertEquals("INVALID_PAYLOAD", response.errorCode())
+            }
+        }
+
+    @Test
+    fun `a body over the size limit is refused, whatever it holds`() =
+        api {
+            val limit = MAX_BODY_BYTES.toInt()
+
+            suspend fun loginPadded(
+                size: Int,
+                streamed: Boolean,
+            ): HttpResponse {
+                val body = """{"login": "alice@example.org", "password": "$PASSWORD"}""".padEnd(size)
+                return client.post("$API/login") {
+                    contentType(ContentType.Application.Json)
+                    // A channel has no Content-Length: the size is only known by reading it.
+                    setBody(if (streamed) ByteReadChannel(body) else body)
+                }
+            }
+            for (streamed in listOf(false, true)) {
+                assertEquals(HttpStatusCode.OK, loginPadded(limit, streamed).status)
+                val tooLarge = loginPadded(limit + 1, streamed)
+                assertEquals(HttpStatusCode.PayloadTooLarge, tooLarge.status, "streamed: $streamed")
+                assertEquals("PAYLOAD_TOO_LARGE", tooLarge.errorCode())
             }
         }
 
