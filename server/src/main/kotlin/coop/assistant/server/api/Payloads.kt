@@ -146,6 +146,12 @@ data class ProductBody(
     val weight: Double?,
     /** Of one `uom`, in litres. */
     val volume: Double?,
+    /** The day (UTC) it was created in Odoo. */
+    val created: String?,
+    /** The day (UTC) the shop last sold it. */
+    @SerialName("last_sale") val lastSale: String?,
+    /** On hand, in `uom`. */
+    val stock: Double?,
 )
 
 @Serializable

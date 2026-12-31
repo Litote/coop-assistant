@@ -5,6 +5,7 @@ import 'package:coop_assistant/presentation/catalogue/catalogue_cubit.dart';
 import 'package:coop_assistant/presentation/common/label_badges.dart';
 import 'package:coop_assistant/presentation/common/messages.dart';
 import 'package:coop_assistant/presentation/common/product_image.dart';
+import 'package:coop_assistant/presentation/common/stock_text.dart';
 import 'package:coop_assistant/presentation/shopping/add_to_list.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -32,7 +33,8 @@ class CatalogueView extends StatelessWidget {
                   actions: [TextButton(onPressed: cubit.refresh, child: const Text('Réessayer'))],
                 ),
               _searchBar(state, cubit),
-              if (state.category != null || state.availableLabels.isNotEmpty) _filters(state, cubit),
+              if (state.category != null || state.availableLabels.isNotEmpty || state.hasLastSales)
+                _filters(context, state, cubit),
               Expanded(
                 child: products.isEmpty
                     ? _empty(state)
@@ -82,7 +84,21 @@ class CatalogueView extends StatelessWidget {
     ),
   );
 
-  Widget _filters(CatalogueState state, CatalogueCubit cubit) => Align(
+  Future<void> _pickUnsoldSince(BuildContext context, CatalogueState state, CatalogueCubit cubit) async {
+    final now = DateTime.now();
+    final day = await showDatePicker(
+      context: context,
+      helpText: 'Produits pas vendus depuis le',
+      initialDate: state.unsoldSince ?? DateTime(now.year, now.month - 3, now.day),
+      firstDate: DateTime(now.year - 10),
+      lastDate: now,
+    );
+    if (day != null && !cubit.isClosed) {
+      cubit.showUnsoldSince(day);
+    }
+  }
+
+  Widget _filters(BuildContext context, CatalogueState state, CatalogueCubit cubit) => Align(
     alignment: Alignment.centerLeft,
     child: Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -96,6 +112,18 @@ class CatalogueView extends StatelessWidget {
               selected: state.labels.contains(label),
               onSelected: (_) => cubit.toggleLabel(label),
             ),
+          if (state.hasLastSales)
+            InputChip(
+              avatar: const Icon(Icons.event_busy),
+              label: Text(switch (state.unsoldSince) {
+                final day? => 'Pas vendus depuis le ${fullDayLabel(day)}',
+                null => 'Pas vendus depuis…',
+              }),
+              selected: state.unsoldSince != null,
+              showCheckmark: false,
+              onPressed: () => _pickUnsoldSince(context, state, cubit),
+              onDeleted: state.unsoldSince == null ? null : () => cubit.showUnsoldSince(null),
+            ),
           if (state.category case final category?)
             InputChip(label: Text(category), onDeleted: () => cubit.selectCategory(null)),
         ],
@@ -107,6 +135,14 @@ class CatalogueView extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       Text([product.category, ?_referencePrice(product)].join(' · ')),
+      if (product.lastSale != null || product.stock != null)
+        Wrap(
+          children: [
+            if (product.lastSale case final day?)
+              Text('Dernière vente : ${dayLabel(day)}${product.stock == null ? '' : ' · '}'),
+            if (product.stock case final stock?) StockText(stock, uom: product.uom),
+          ],
+        ),
       if (product.labels.isNotEmpty) ...[const SizedBox(height: 4), LabelBadges(product.labels)],
     ],
   );

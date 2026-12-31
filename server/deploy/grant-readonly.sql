@@ -26,6 +26,8 @@ GRANT SELECT ON
     res_currency,
     res_partner,
     res_users,
+    stock_location,
+    stock_quant,
     uom_uom
 TO coop_app_reader;
 

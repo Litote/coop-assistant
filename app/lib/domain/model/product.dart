@@ -16,6 +16,9 @@ class Product {
     this.labels = const {},
     this.weight,
     this.volume,
+    this.created,
+    this.lastSale,
+    this.stock,
   });
 
   final int id;
@@ -40,6 +43,15 @@ class Product {
 
   /// Of one unit, in litres; `null` when unknown.
   final double? volume;
+
+  /// Day it was created in Odoo; `null` from an older server.
+  final DateTime? created;
+
+  /// Day the shop last sold it, to anyone; `null` when it never did or from an older server.
+  final DateTime? lastSale;
+
+  /// Quantity on hand, as Odoo counts it: it may be negative. `null` when unknown.
+  final double? stock;
 }
 
 /// A catalogue price observed by this device during a sync.

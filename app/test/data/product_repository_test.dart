@@ -98,16 +98,19 @@ void main() {
     expect(await prices(1), [(DateTime(2026, 11, 1, 9), 4.5), (DateTime(2026, 11, 15, 9), 4.9)]);
   });
 
-  test('labels, weight and volume are kept', () async {
-    const milk = Product(
+  test('labels, weight, volume, last sale and stock are kept', () async {
+    final milk = Product(
       id: 1,
       name: 'Lait',
       category: 'Frais',
       uom: 'Units',
       priceIncl: 1.25,
-      labels: {ProductLabel.organic, ProductLabel.local},
+      labels: const {ProductLabel.organic, ProductLabel.local},
       weight: 1.03,
       volume: 1,
+      created: DateTime(2024, 2, 28),
+      lastSale: DateTime(2026, 11, 28),
+      stock: 12.5,
     );
     answer(null, products: [milk, _product(2, 'Café')], next: 'c1');
     await repository.sync(_session);
@@ -117,6 +120,9 @@ void main() {
     expect((stored.weight, stored.volume), (1.03, 1.0));
     expect(coffee.labels, isEmpty);
     expect((coffee.weight, coffee.volume), (null, null));
+    expect((stored.created, coffee.created), (DateTime(2024, 2, 28), null));
+    expect((stored.lastSale, stored.stock), (DateTime(2026, 11, 28), 12.5));
+    expect((coffee.lastSale, coffee.stock), (null, null));
   });
 
   test('a sync from scratch drops the products it no longer lists', () async {
@@ -218,5 +224,28 @@ void main() {
     expect(product.labels, isEmpty);
     expect((await PurchaseRepository(upgraded, api).watchLines().first).single.labels, isNull);
     expect(await upgraded.select(upgraded.syncCursors).get(), isEmpty);
+  });
+
+  test('version 7 keeps the catalogue and fetches it again for the last sale and the stock', () async {
+    final file = NativeDatabase.memory(
+      setup: (raw) => raw
+        ..execute('CREATE TABLE sync_cursors (feed TEXT NOT NULL PRIMARY KEY, cursor TEXT NOT NULL)')
+        ..execute(
+          'CREATE TABLE products (id INTEGER NOT NULL PRIMARY KEY, name TEXT NOT NULL, barcode TEXT, '
+          'category TEXT NOT NULL, uom TEXT NOT NULL, price_incl REAL NOT NULL, has_image INTEGER NOT NULL DEFAULT 0, '
+          "labels TEXT NOT NULL DEFAULT '', weight REAL, volume REAL, stale INTEGER NOT NULL DEFAULT 0)",
+        )
+        ..execute(
+          "INSERT INTO products (id, name, category, uom, price_incl) VALUES (1, 'Café', 'Épicerie', 'Units', 4.5)",
+        )
+        ..execute("INSERT INTO sync_cursors VALUES ('purchases', 'p1'), ('products', 'c1')")
+        ..execute('PRAGMA user_version = 6'),
+    );
+    final upgraded = AppDatabase(file);
+    addTearDown(upgraded.close);
+
+    final product = (await ProductRepository(upgraded, api).watchProducts().first).single;
+    expect((product.name, product.lastSale, product.stock), ('Café', null, null));
+    expect((await upgraded.select(upgraded.syncCursors).get()).map((row) => row.feed), ['purchases']);
   });
 }

@@ -38,6 +38,13 @@ String priceLabel(double amount) => _priceFormat.format(amount);
 String unitPriceLabel(double price, String uom) =>
     isPieceUnit(uom) ? _priceFormat.format(price) : '${_priceFormat.format(price)} / $uom';
 
+/// "Stock estimé : 12", "Stock estimé : 3,5 kg"; "Stock estimé : indisponible" when negative.
+String stockLabel(double stock, String uom) =>
+    'Stock estimé : ${stock < 0 ? 'indisponible' : quantityLabel(stock, uom)}';
+
+/// "Stock actuellement estimé à -4".
+String negativeStockLabel(double stock, String uom) => 'Stock actuellement estimé à ${quantityLabel(stock, uom)}';
+
 /// "19,60 € / kg", "2,06 € / L".
 String referencePriceLabel(ReferencePrice reference) => '${_priceFormat.format(reference.price)} / ${reference.unit}';
 

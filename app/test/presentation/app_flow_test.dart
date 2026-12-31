@@ -827,6 +827,69 @@ void main() {
       expect(find.text('Pâtes complètes 500g'), findsNothing);
     });
 
+    testWidgets('shows the last sale and the stock, when the server gives them', (tester) async {
+      final sold = DateTime(2025, 4, 30);
+      serveCatalogue(api, [
+        Product(
+          id: 5,
+          name: 'Pack de lait',
+          category: 'Frais',
+          uom: 'Units',
+          priceIncl: 10.93,
+          lastSale: sold,
+          stock: 5,
+        ),
+        const Product(id: 7, name: 'Carottes', category: 'Légumes', uom: 'kg', priceIncl: 2.4, stock: 3.5),
+        const Product(id: 9, name: 'Savon', category: 'Entretien', uom: 'Units', priceIncl: 2.7),
+        const Product(id: 10, name: 'Thé', category: 'Boissons', uom: 'Units', priceIncl: 3, stock: -4),
+      ]);
+      await pumpApp(tester);
+      await tap(tester, 'Catalogue');
+
+      expect(find.text('Dernière vente : ${dayLabel(sold)} · '), findsOneWidget);
+      expect(find.text('Stock estimé : 5'), findsOneWidget);
+      expect(find.text('Stock estimé : 3,5 kg'), findsOneWidget);
+      expect(find.text('Stock estimé : indisponible'), findsOneWidget);
+      expect(find.byTooltip('Stock actuellement estimé à -4'), findsOneWidget);
+      expect(find.textContaining('Stock'), findsNWidgets(3), reason: 'the soap has no stock');
+
+      await tap(tester, 'Pack de lait');
+      expect(find.text('Dernière vente en magasin le ${fullDayLabel(sold)}'), findsOneWidget);
+      expect(find.text('Stock estimé : 5').hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('lists what has not been sold since a day', (tester) async {
+      serveCatalogue(api, [
+        Product(id: 5, name: 'Lait vendu', category: 'Frais', uom: 'Units', priceIncl: 1.8, lastSale: DateTime.now()),
+        Product(
+          id: 6,
+          name: 'Pack oublié',
+          category: 'Frais',
+          uom: 'Units',
+          priceIncl: 10.93,
+          lastSale: DateTime(2025, 4, 30),
+        ),
+        const Product(id: 9, name: 'Jamais vendu', category: 'Frais', uom: 'Units', priceIncl: 2.7),
+      ]);
+      await pumpApp(tester);
+      await tap(tester, 'Catalogue');
+
+      await tap(tester, 'Pas vendus depuis…');
+      expect(find.text('Produits pas vendus depuis le'), findsOneWidget);
+      await tap(tester, 'OK');
+      final now = DateTime.now();
+      final chip = 'Pas vendus depuis le ${fullDayLabel(DateTime(now.year, now.month - 3, now.day))}';
+      expect(find.text(chip), findsOneWidget);
+      expect(find.text('Lait vendu'), findsNothing);
+      expect(find.text('Pack oublié'), findsOneWidget);
+      expect(find.text('Jamais vendu'), findsOneWidget);
+
+      await tester.tap(find.descendant(of: find.widgetWithText(InputChip, chip), matching: find.byIcon(Icons.clear)));
+      await settle(tester);
+      expect(find.text('Lait vendu'), findsOneWidget);
+      expect(find.text('Pas vendus depuis…'), findsOneWidget);
+    });
+
     testWidgets('shows labels and prices per kilogram, and filters by label', (tester) async {
       serveCatalogue(api, const [
         Product(
@@ -880,6 +943,7 @@ void main() {
       await pumpApp(tester);
       await tap(tester, 'Catalogue');
       expect(find.byType(FilterChip), findsNothing);
+      expect(find.text('Pas vendus depuis…'), findsNothing, reason: 'this server gives no last sale');
     });
 
     testWidgets('a product shows its current price and how it moved', (tester) async {

@@ -121,6 +121,7 @@ data class ProductRow(
     val weight: BigDecimal?,
     /** Of one unit, in litres; `null` when not filled in or in an unknown unit. */
     val volume: BigDecimal?,
+    val created: LocalDate?,
 )
 
 /** A fixed price of the point of sale's pricelist, on a variant or on a template. */
@@ -542,7 +543,8 @@ class OdooDatabase(
 
     /**
      * Products after [after] in (change date, id) order. The change date is the
-     * latest of the variant's, the template's and their fixed prices' write dates.
+     * latest write date of the variant, the template, their fixed prices, their sales
+     * and, when [withStock], their stock.
      * [onlyCatalogue] restricts to what the till sells (a first sync).
      */
     suspend fun productKeys(
@@ -550,6 +552,7 @@ class OdooDatabase(
         companyId: Int,
         pricelistId: Int?,
         onlyCatalogue: Boolean,
+        withStock: Boolean,
         limit: Int,
     ): List<ProductKey> =
         dataSource.withConnection { db ->
@@ -558,7 +561,8 @@ class OdooDatabase(
                 SELECT id, changed, in_catalogue
                   FROM (SELECT pp.id,
                                GREATEST(COALESCE(pp.write_date, $EPOCH), COALESCE(pt.write_date, $EPOCH),
-                                        COALESCE(price_t.changed, $EPOCH), COALESCE(price_v.changed, $EPOCH)) AS changed,
+                                        COALESCE(price_t.changed, $EPOCH), COALESCE(price_v.changed, $EPOCH),
+                                        COALESCE(sale.changed, $EPOCH), ${if (withStock) "COALESCE(quant.changed, $EPOCH)" else EPOCH}) AS changed,
                                ($IN_CATALOGUE) AS in_catalogue
                           FROM product_product pp
                           JOIN product_template pt ON pt.id = pp.product_tmpl_id
@@ -568,6 +572,12 @@ class OdooDatabase(
                           LEFT JOIN (SELECT product_id, MAX(write_date) AS changed FROM product_pricelist_item
                                       WHERE pricelist_id = ? AND applied_on = '0_product_variant' GROUP BY product_id) price_v
                                  ON price_v.product_id = pp.id
+                          -- Sales and stock moves before the cursor do not change what comes after it.
+                          LEFT JOIN (SELECT l.product_id, MAX(o.write_date) AS changed
+                                       FROM pos_order o JOIN pos_order_line l ON l.order_id = o.id
+                                      WHERE o.write_date >= ? AND $IS_SALE GROUP BY l.product_id) sale
+                                 ON sale.product_id = pp.id
+                          ${if (withStock) QUANT_CHANGES_JOIN else ""}
                          WHERE pt.company_id IS NULL OR pt.company_id = ?) p
                  WHERE (changed, id) > (?, ?)
                    AND (NOT ? OR in_catalogue)
@@ -576,6 +586,7 @@ class OdooDatabase(
                 """,
                 pricelistId,
                 pricelistId,
+                *listOfNotNull(after.changed, PAID_STATES, after.changed.takeIf { withStock }).toTypedArray(),
                 companyId,
                 after.changed,
                 after.id,
@@ -592,7 +603,7 @@ class OdooDatabase(
             val sized = hasSizeUnits(db)
             db.query(
                 """
-            SELECT pp.id, pt.id AS template_id, pp.barcode, pt.list_price,
+            SELECT pp.id, pt.id AS template_id, pp.barcode, pt.list_price, pp.create_date::date AS created,
                    ${if (sized) SIZES else NO_SIZES},
                    COALESCE(NULLIF(tn.value, ''), pt.name) AS name,
                    COALESCE(NULLIF(tc.value, ''), pc.name, categ.name) AS category,
@@ -623,9 +634,66 @@ class OdooDatabase(
                     listPrice = it.decimal("list_price"),
                     weight = it.getBigDecimal("weight"),
                     volume = it.getBigDecimal("volume"),
+                    created = it.date("created"),
                 )
             }
         }
+
+    /** The day each product was last sold, to anyone (returns aside). */
+    suspend fun lastSales(
+        productIds: Collection<Int>,
+        companyId: Int,
+    ): Map<Int, LocalDate> =
+        dataSource
+            .withConnection { db ->
+                db.query(
+                    """
+                    SELECT l.product_id, MAX(o.date_order)::date AS last_sale
+                      FROM pos_order_line l
+                      JOIN pos_order o ON o.id = l.order_id
+                     WHERE l.product_id = ANY(?) AND o.company_id = ? AND $IS_SALE
+                     GROUP BY l.product_id
+                    """,
+                    productIds,
+                    companyId,
+                    PAID_STATES,
+                ) { it.getInt("product_id") to it.date("last_sale") }
+            }.mapNotNull { (id, day) -> day?.let { id to it } }
+            .toMap()
+
+    /** Whether the server's role may read the stock (see deploy/grant-readonly.sql). */
+    suspend fun isStockReadable(): Boolean =
+        dataSource.withConnection { db ->
+            db.queryOne(
+                """
+                SELECT COALESCE(has_table_privilege(to_regclass('stock_quant'), 'SELECT')
+                                AND has_table_privilege(to_regclass('stock_location'), 'SELECT'), FALSE)
+                """,
+            ) { it.getBoolean(1) } == true
+        }
+
+    /** Quantity on hand of the products whose stock Odoo tracks, zero included. */
+    suspend fun stocks(
+        productIds: Collection<Int>,
+        companyId: Int,
+    ): Map<Int, BigDecimal> =
+        dataSource
+            .withConnection { db ->
+                db.query(
+                    """
+                    SELECT pp.id, COALESCE(SUM(q.quantity), 0)::numeric AS stock
+                      FROM product_product pp
+                      JOIN product_template pt ON pt.id = pp.product_tmpl_id AND pt.type = 'product'
+                      LEFT JOIN (stock_quant q
+                                 JOIN stock_location sl ON sl.id = q.location_id AND sl.usage = 'internal' AND sl.company_id = ?)
+                             ON q.product_id = pp.id
+                     WHERE pp.id = ANY(?)
+                     GROUP BY pp.id
+                    """,
+                    companyId,
+                    productIds,
+                ) { it.getInt("id") to it.decimal("stock") }
+            }.toMap()
 
     /**
      * Whether products say the units of their weight and volume: both columns come
@@ -882,6 +950,17 @@ class OdooDatabase(
                 "shift_shift.active",
             )
         val PAID_STATES = listOf("paid", "done", "invoiced")
+
+        /** A line that sold something, of a ticket in one of the states given: `l` is the line, `o` its order. */
+        const val IS_SALE = "l.qty > 0 AND o.state = ANY(?)"
+
+        /**
+         * In any location: Odoo deletes the shop's emptied quant, but the one the goods
+         * went to (customers, inventory loss…) is written at the same time.
+         */
+        const val QUANT_CHANGES_JOIN =
+            "LEFT JOIN (SELECT product_id, MAX(write_date) AS changed FROM stock_quant " +
+                "WHERE write_date >= ? GROUP BY product_id) quant ON quant.product_id = pp.id"
 
         /** PostgreSQL's `undefined_table` and `insufficient_privilege`. */
         val LABELS_UNREADABLE = setOf("42P01", "42501")

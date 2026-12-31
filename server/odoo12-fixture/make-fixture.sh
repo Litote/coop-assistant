@@ -11,7 +11,7 @@ TABLES=(
   pos_category pos_config pos_order pos_order_line product_category product_label product_label_product_rel
   product_pricelist_item
   product_product product_taxes_rel product_template res_company res_currency res_partner
-  res_users shift_registration shift_shift uom_uom fixture_meta fixture_expected_price
+  res_users shift_registration shift_shift stock_location stock_quant uom_uom fixture_meta fixture_expected_price
 )
 OUT=../src/test/resources/odoo12-fixture.sql
 COMPOSE=(docker compose -p coop-odoo12-fixture)
