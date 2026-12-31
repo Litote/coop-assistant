@@ -67,6 +67,9 @@ flutter test
 flutter run -d chrome         # then enter http://localhost:8069 as the cooperative's address
 ```
 
+On the web, each screen has its own address, such as `https://coop.example/#/products/42`: a
+product's page copies it, to share it with another member. Whoever opens it signs in first.
+
 `flutter test` skips the end-to-end check against a real Odoo; run it against
 the seeded local instance with:
 

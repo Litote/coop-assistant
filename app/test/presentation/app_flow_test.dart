@@ -88,7 +88,7 @@ void main() {
 
   tearDown(() => db.close());
 
-  Future<void> pumpApp(WidgetTester tester, {String? homeAddress}) async {
+  Future<void> pumpApp(WidgetTester tester, {String? homeAddress, Uri? webAddress}) async {
     final session = SessionCubit(
       api: api,
       store: store,
@@ -111,6 +111,7 @@ void main() {
         purchases: purchases,
         products: products,
         shoppingList: shoppingList,
+        webAddress: webAddress,
       ),
     );
     await tester.runAsync(session.restore);
@@ -983,6 +984,7 @@ void main() {
       await tap(tester, 'Catalogue');
       await tap(tester, 'Café moulu 250g');
 
+      expect(find.byTooltip('Copier le lien'), findsNothing, reason: 'outside the web, there is no page to link to');
       await tester.tap(find.byTooltip('Copier la description'));
       await settle(tester);
       expect(copied, productDescription(catalogue.first));
@@ -992,6 +994,92 @@ void main() {
       await tester.tap(find.byTooltip('Copier la description'));
       await settle(tester);
       expect(find.text("La description n'a pas pu être copiée."), findsOneWidget);
+    });
+
+    group('from a link', () {
+      void openLink(WidgetTester tester, String location) {
+        tester.platformDispatcher.defaultRouteNameTestValue = location;
+        addTearDown(tester.platformDispatcher.clearDefaultRouteNameTestValue);
+      }
+
+      testWidgets('a product opens on a device that never saw the catalogue, over the home', (tester) async {
+        openLink(tester, '/products/6');
+        await pumpApp(tester);
+
+        expect(find.text('Évolution du prix et des achats'), findsOneWidget);
+        expect(find.text('Pâtes complètes 500g'), findsWidgets);
+
+        await tester.tap(find.byType(BackButton));
+        await settle(tester);
+        expect(find.byType(NavigationBar), findsOneWidget);
+      });
+
+      testWidgets('a product opens once the member has signed in', (tester) async {
+        store.token = null;
+        when(
+          () => api.login(any(), login: 'alice', password: 'secret', deviceName: 'test'),
+        ).thenAnswer((_) async => const LoginToken('tok'));
+        openLink(tester, '/products/6');
+        await pumpApp(tester);
+        expect(find.text('Pâtes complètes 500g'), findsNothing);
+
+        await tester.enterText(find.widgetWithText(TextField, 'Identifiant'), 'alice');
+        await tester.enterText(find.widgetWithText(TextField, 'Mot de passe'), 'secret');
+        await tap(tester, 'Se connecter');
+
+        expect(find.text('Pâtes complètes 500g'), findsWidgets);
+        expect(find.byType(BackButton), findsOneWidget);
+      });
+
+      testWidgets('an unknown product is said to be out of the catalogue', (tester) async {
+        openLink(tester, '/products/99');
+        await pumpApp(tester);
+
+        expect(find.text("Ce produit n'est plus au catalogue."), findsOneWidget);
+      });
+
+      testWidgets('offline, the failure is explained, then retried', (tester) async {
+        when(
+          () => api.products(any(), cursor: any(named: 'cursor')),
+        ).thenThrow(const CoopApiException(CoopApiException.network));
+        openLink(tester, '/products/6');
+        await pumpApp(tester);
+        expect(find.textContaining('Connexion impossible'), findsOneWidget);
+
+        serveCatalogue(api, catalogue);
+        await tap(tester, 'Réessayer');
+        expect(find.text('Pâtes complètes 500g'), findsWidgets);
+      });
+
+      testWidgets('a refused token sends to the login', (tester) async {
+        when(
+          () => api.products(any(), cursor: any(named: 'cursor')),
+        ).thenThrow(const CoopApiException(CoopApiException.unauthorized));
+        openLink(tester, '/products/6');
+        await pumpApp(tester);
+
+        expect(find.text('Se connecter'), findsOneWidget);
+      });
+    });
+
+    testWidgets('on the web, copies the link to a product', (tester) async {
+      String? copied;
+      final messenger = tester.binding.defaultBinaryMessenger
+        ..setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied = (call.arguments as Map<Object?, Object?>)['text'] as String?;
+          }
+          return null;
+        });
+      addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      await pumpApp(tester, webAddress: Uri.parse('https://coop.example/'));
+      await tap(tester, 'Catalogue');
+      await tap(tester, 'Café moulu 250g');
+
+      await tester.tap(find.byTooltip('Copier le lien'));
+      await settle(tester);
+      expect(copied, 'https://coop.example/#/products/5');
+      expect(find.text('Lien copié.'), findsOneWidget);
     });
 
     testWidgets('a suggestion opens its product, even once it left the catalogue', (tester) async {

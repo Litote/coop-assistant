@@ -1,4 +1,3 @@
-import 'package:coop_assistant/domain/model/product.dart';
 import 'package:coop_assistant/domain/prices/price_history.dart';
 import 'package:coop_assistant/domain/prices/reference_price.dart';
 import 'package:coop_assistant/domain/shopping/shopping_list.dart';
@@ -15,9 +14,12 @@ import 'package:material_ui/material_ui.dart';
 
 /// A product: its current price and how it moved.
 class ProductScreen extends StatelessWidget {
-  const ProductScreen({required this.productId, this.now = DateTime.now, super.key});
+  const ProductScreen({required this.productId, this.link, this.now = DateTime.now, super.key});
 
   final int productId;
+
+  /// The address of this page, to share it; `null` outside the web.
+  final Uri? link;
   final DateTime Function() now;
 
   @override
@@ -26,18 +28,31 @@ class ProductScreen extends StatelessWidget {
       appBar: AppBar(
         title: Text(state.name ?? 'Produit'),
         actions: [
-          if (state.product case final product?)
+          if (state.product case final product?) ...[
+            if (link case final link?)
+              IconButton(
+                tooltip: 'Copier le lien',
+                icon: const Icon(Icons.link),
+                onPressed: () =>
+                    _copy(context, link.toString(), copied: 'Lien copié.', refused: "Le lien n'a pas pu être copié."),
+              ),
             IconButton(
               tooltip: 'Copier la description',
               icon: const Icon(Icons.copy),
-              onPressed: () => _copyDescription(context, product),
+              onPressed: () => _copy(
+                context,
+                productDescription(product),
+                copied: 'Description copiée.',
+                refused: "La description n'a pas pu être copiée.",
+              ),
             ),
+          ],
         ],
       ),
       body: !state.loaded
           ? const SizedBox.shrink()
           : state.name == null
-          ? const Center(child: Text("Ce produit n'est plus au catalogue."))
+          ? _missing(context, state)
           : Align(
               alignment: Alignment.topCenter,
               child: ConstrainedBox(
@@ -48,14 +63,38 @@ class ProductScreen extends StatelessWidget {
     ),
   );
 
-  Future<void> _copyDescription(BuildContext context, Product product) async {
+  /// Why there is nothing to show: still looking for the product, or not found.
+  Widget _missing(BuildContext context, ProductState state) {
+    if (state.searching) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    final code = state.errorCode;
+    if (code == null) {
+      return const Center(child: Text("Ce produit n'est plus au catalogue."));
+    }
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(errorMessage(code), textAlign: TextAlign.center),
+            const SizedBox(height: 8),
+            TextButton(onPressed: context.read<ProductCubit>().search, child: const Text('Réessayer')),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _copy(BuildContext context, String text, {required String copied, required String refused}) async {
     final messenger = ScaffoldMessenger.of(context);
-    var message = 'Description copiée.';
+    var message = copied;
     try {
-      await Clipboard.setData(ClipboardData(text: productDescription(product)));
+      await Clipboard.setData(ClipboardData(text: text));
     } on PlatformException {
       // A browser may refuse it.
-      message = "La description n'a pas pu être copiée.";
+      message = refused;
     }
     messenger
       ..hideCurrentSnackBar()
@@ -141,7 +180,7 @@ class ProductScreen extends StatelessWidget {
                 if (product.lastSale case final day?)
                   Text('Dernière vente en magasin le ${fullDayLabel(day)}', style: muted),
                 if (product.stock case final stock?) StockText(stock, uom: product.uom, style: muted),
-              ] else
+              ] else if (!state.searching)
                 Text("Ce produit n'est plus au catalogue.", style: muted),
               if (lastPurchase != null) Text('Dernier achat le ${fullDayLabel(lastPurchase)}', style: muted),
             ],

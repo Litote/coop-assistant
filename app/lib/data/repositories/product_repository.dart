@@ -15,6 +15,9 @@ class ProductRepository {
   final CoopApi _api;
   final DateTime Function() _now;
 
+  /// The sync under way, if any.
+  ({Session session, Future<void> done})? _running;
+
   /// The whole catalogue, by name.
   Stream<List<Product>> watchProducts() =>
       (_db.select(_db.products)..orderBy([(row) => OrderingTerm(expression: row.name.collate(Collate.noCase))]))
@@ -30,11 +33,31 @@ class ProductRepository {
         (rows) => [for (final row in rows) CataloguePrice(recordedAt: row.recordedAt, price: row.price)],
       );
 
+  /// Brings the catalogue up to date; joins the sync already under way for the
+  /// same [session], if any.
+  Future<void> sync(Session session) {
+    final running = _running;
+    if (running != null && identical(running.session, session)) {
+      return running.done;
+    }
+    final done = _sync(session);
+    _running = (session: session, done: done);
+    void finished() {
+      if (identical(_running?.done, done)) {
+        _running = null;
+      }
+    }
+
+    // The callers are the ones told of a failure.
+    done.then((_) => finished(), onError: (_) => finished()).ignore();
+    return done;
+  }
+
   /// Fetches what changed in the catalogue since the last sync. Each page is
   /// stored together with its cursor, so an interrupted sync resumes. A sync from
   /// scratch lists the catalogue only: what it did not bring is dropped at its
   /// end, even when it was interrupted meanwhile.
-  Future<void> sync(Session session) async {
+  Future<void> _sync(Session session) async {
     var cursor = (await (_db.select(
       _db.syncCursors,
     )..where((row) => row.feed.equals(_feed))).getSingleOrNull())?.cursor;
