@@ -35,6 +35,7 @@ class CoopAssistantApp extends StatefulWidget {
     required this.purchases,
     required this.products,
     required this.shoppingList,
+    this.webAddress,
     super.key,
   });
 
@@ -43,6 +44,9 @@ class CoopAssistantApp extends StatefulWidget {
   final PurchaseRepository purchases;
   final ProductRepository products;
   final ShoppingListRepository shoppingList;
+
+  /// Where the app is served, to share links to its pages; `null` outside the web.
+  final Uri? webAddress;
 
   @override
   State<CoopAssistantApp> createState() => _CoopAssistantAppState();
@@ -59,18 +63,15 @@ abstract final class _Routes {
 class _CoopAssistantAppState extends State<CoopAssistantApp> {
   static const _signedOutLocations = {_Routes.loading, _Routes.server, _Routes.login, _Routes.loginCode};
 
+  /// The page asked for before the member was signed in, opened once they are.
+  String? _requested;
+
   late final _sessionChanges = _StreamListenable(widget.session.stream);
   late final _router = GoRouter(
     initialLocation: '/',
     refreshListenable: _sessionChanges,
     // The session alone decides which screens are reachable.
-    redirect: (context, state) => switch (widget.session.state) {
-      SessionLoading() => _Routes.loading,
-      SessionNoServer() => _Routes.server,
-      SessionLoggedOut() => _Routes.login,
-      SessionAwaitingCode() => _Routes.loginCode,
-      SessionLoggedIn() => _signedOutLocations.contains(state.matchedLocation) ? '/' : null,
-    },
+    redirect: (context, state) => _redirect(state),
     routes: [
       GoRoute(
         path: _Routes.loading,
@@ -133,96 +134,132 @@ class _CoopAssistantAppState extends State<CoopAssistantApp> {
             child: const HomeScreen(),
           ),
         ),
-      ),
-      GoRoute(
-        path: '/products/:id',
-        redirect: (context, state) => int.tryParse(state.pathParameters['id']!) == null ? '/' : null,
-        builder: (context, state) {
-          final productId = int.parse(state.pathParameters['id']!);
-          return _signedIn(
-            (session) => BlocProvider(
-              create: (context) =>
-                  ProductCubit(productId: productId, products: widget.products, purchases: widget.purchases),
-              child: ProductScreen(productId: productId),
-            ),
-          );
-        },
-      ),
-      GoRoute(
-        path: '/orders/:id',
-        redirect: (context, state) => int.tryParse(state.pathParameters['id']!) == null ? '/' : null,
-        builder: (context, state) {
-          final orderId = int.parse(state.pathParameters['id']!);
-          return _signedIn(
-            (session) => BlocProvider(
-              create: (context) => OrderCubit(orderId: orderId, purchases: widget.purchases, products: widget.products),
-              child: const OrderScreen(),
-            ),
-          );
-        },
-      ),
-      GoRoute(
-        path: '/stats/:month',
-        redirect: (context, state) => parseMonthKey(state.pathParameters['month']!) == null ? '/' : null,
-        builder: (context, state) {
-          final month = parseMonthKey(state.pathParameters['month']!)!;
-          return _signedIn(
-            (session) => BlocProvider(
-              create: (context) =>
-                  MonthStatsCubit(month: month, purchases: widget.purchases, products: widget.products),
-              child: const MonthStatsScreen(),
-            ),
-          );
-        },
-      ),
-      GoRoute(
-        path: '/about',
-        builder: (context, state) => _signedIn(
-          (session) => BlocProvider(
-            create: (context) => AboutCubit(
-              purchases: widget.purchases,
-              products: widget.products,
-              loadRanking: session.server.features.contains('ranking') ? () => widget.api.ranking(session) : null,
-            ),
-            child: const AboutScreen(),
+        // Under the home: a screen opened from its link can go back to it.
+        routes: [
+          GoRoute(
+            path: 'products/:id',
+            redirect: (context, state) => int.tryParse(state.pathParameters['id']!) == null ? '/' : null,
+            builder: (context, state) {
+              final productId = int.parse(state.pathParameters['id']!);
+              return _signedIn(
+                (session) => BlocProvider(
+                  create: (context) => ProductCubit(
+                    productId: productId,
+                    session: session,
+                    products: widget.products,
+                    purchases: widget.purchases,
+                    onUnauthorized: widget.session.expire,
+                  ),
+                  child: ProductScreen(
+                    productId: productId,
+                    link: widget.webAddress?.replace(fragment: '/products/$productId'),
+                  ),
+                ),
+              );
+            },
           ),
-        ),
-      ),
-      GoRoute(
-        path: '/categories/:category/products',
-        builder: (context, state) => _signedIn(
-          (session) => BlocProvider(
-            create: (context) => MonthStatsCubit(
-              month: DateTime.now(),
-              category: state.pathParameters['category'],
-              purchases: widget.purchases,
-              products: widget.products,
-            ),
-            child: const CategoryProductsScreen(),
+          GoRoute(
+            path: 'orders/:id',
+            redirect: (context, state) => int.tryParse(state.pathParameters['id']!) == null ? '/' : null,
+            builder: (context, state) {
+              final orderId = int.parse(state.pathParameters['id']!);
+              return _signedIn(
+                (session) => BlocProvider(
+                  create: (context) =>
+                      OrderCubit(orderId: orderId, purchases: widget.purchases, products: widget.products),
+                  child: const OrderScreen(),
+                ),
+              );
+            },
           ),
-        ),
-      ),
-      GoRoute(
-        path: '/stats/:month/categories/:category',
-        redirect: (context, state) => parseMonthKey(state.pathParameters['month']!) == null ? '/' : null,
-        builder: (context, state) {
-          final month = parseMonthKey(state.pathParameters['month']!)!;
-          final category = state.pathParameters['category']!;
-          return _signedIn(
-            (session) => BlocProvider(
-              create: (context) => MonthStatsCubit(
-                month: month,
-                category: category,
-                purchases: widget.purchases,
-                products: widget.products,
+          GoRoute(
+            path: 'stats/:month',
+            redirect: (context, state) => parseMonthKey(state.pathParameters['month']!) == null ? '/' : null,
+            builder: (context, state) {
+              final month = parseMonthKey(state.pathParameters['month']!)!;
+              return _signedIn(
+                (session) => BlocProvider(
+                  create: (context) =>
+                      MonthStatsCubit(month: month, purchases: widget.purchases, products: widget.products),
+                  child: const MonthStatsScreen(),
+                ),
+              );
+            },
+          ),
+          GoRoute(
+            path: 'about',
+            builder: (context, state) => _signedIn(
+              (session) => BlocProvider(
+                create: (context) => AboutCubit(
+                  purchases: widget.purchases,
+                  products: widget.products,
+                  loadRanking: session.server.features.contains('ranking') ? () => widget.api.ranking(session) : null,
+                ),
+                child: const AboutScreen(),
               ),
-              child: const MonthStatsScreen(),
             ),
-          );
-        },
+          ),
+          GoRoute(
+            path: 'categories/:category/products',
+            builder: (context, state) => _signedIn(
+              (session) => BlocProvider(
+                create: (context) => MonthStatsCubit(
+                  month: DateTime.now(),
+                  category: state.pathParameters['category'],
+                  purchases: widget.purchases,
+                  products: widget.products,
+                ),
+                child: const CategoryProductsScreen(),
+              ),
+            ),
+          ),
+          GoRoute(
+            path: 'stats/:month/categories/:category',
+            redirect: (context, state) => parseMonthKey(state.pathParameters['month']!) == null ? '/' : null,
+            builder: (context, state) {
+              final month = parseMonthKey(state.pathParameters['month']!)!;
+              final category = state.pathParameters['category']!;
+              return _signedIn(
+                (session) => BlocProvider(
+                  create: (context) => MonthStatsCubit(
+                    month: month,
+                    category: category,
+                    purchases: widget.purchases,
+                    products: widget.products,
+                  ),
+                  child: const MonthStatsScreen(),
+                ),
+              );
+            },
+          ),
+        ],
       ),
     ],
   );
+
+  String? _redirect(GoRouterState state) {
+    final signedOutLocation = _signedOutLocations.contains(state.matchedLocation);
+    final session = widget.session.state;
+    if (session is SessionLoggedIn) {
+      final requested = _requested;
+      _requested = null;
+      return signedOutLocation ? requested ?? '/' : null;
+    }
+    if (!signedOutLocation) {
+      _requested = state.uri.toString();
+    }
+    if (session is SessionNoServer) {
+      // The link was to a page of a cooperative that is no longer known.
+      _requested = null;
+    }
+    return switch (session) {
+      SessionLoading() => _Routes.loading,
+      SessionNoServer() => _Routes.server,
+      SessionLoggedOut() => _Routes.login,
+      SessionAwaitingCode() => _Routes.loginCode,
+      SessionLoggedIn() => null,
+    };
+  }
 
   /// A screen of the signed-in member, with their [Session] in scope.
   Widget _signedIn(Widget Function(Session session) builder) => switch (widget.session.state) {

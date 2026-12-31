@@ -83,6 +83,21 @@ void main() {
     expect(await repository.watchProduct(2).first, isNull);
   });
 
+  test('syncs asked for together are one, and a failure does not prevent the next', () async {
+    answer(null, products: [_product(1, 'Café')], next: 'c1');
+    answer('c1', next: 'c1');
+
+    await Future.wait([repository.sync(_session), repository.sync(_session)]);
+    verify(() => api.products(_session, cursor: null)).called(1);
+    verifyNever(() => api.products(_session, cursor: 'c1'));
+
+    when(() => api.products(_session, cursor: 'c1')).thenThrow(const CoopApiException(CoopApiException.network));
+    await expectLater(repository.sync(_session), throwsA(isA<CoopApiException>()));
+    answer('c1', products: [_product(2, 'Pâtes')], next: 'c2');
+    await repository.sync(_session);
+    expect(await repository.watchProducts().first, hasLength(2));
+  });
+
   test('a price point is recorded on first sight and on each price change only', () async {
     answer(null, products: [_product(1, 'Café')], next: 'c1');
     await repository.sync(_session);
