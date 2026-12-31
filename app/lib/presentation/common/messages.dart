@@ -1,4 +1,5 @@
 import 'package:coop_assistant/data/network/coop_api.dart';
+import 'package:coop_assistant/domain/model/product.dart';
 import 'package:coop_assistant/domain/model/product_label.dart';
 import 'package:coop_assistant/domain/prices/reference_price.dart';
 import 'package:coop_assistant/domain/shifts/member_shifts.dart';
@@ -38,15 +39,35 @@ String priceLabel(double amount) => _priceFormat.format(amount);
 String unitPriceLabel(double price, String uom) =>
     isPieceUnit(uom) ? _priceFormat.format(price) : '${_priceFormat.format(price)} / $uom';
 
+/// [stock] as shown, to two decimals: a remainder of a few grams is no stock, not "-0 kg".
+double _shownStock(double stock) => stock.abs() < 0.005 ? 0 : stock;
+
+/// Whether Odoo counts less than nothing, once rounded as shown.
+bool isNegativeStock(double stock) => _shownStock(stock) < 0;
+
 /// "Stock estimé : 12", "Stock estimé : 3,5 kg"; "Stock estimé : indisponible" when negative.
 String stockLabel(double stock, String uom) =>
-    'Stock estimé : ${stock < 0 ? 'indisponible' : quantityLabel(stock, uom)}';
+    'Stock estimé : ${isNegativeStock(stock) ? 'indisponible' : quantityLabel(_shownStock(stock), uom)}';
 
 /// "Stock actuellement estimé à -4".
 String negativeStockLabel(double stock, String uom) => 'Stock actuellement estimé à ${quantityLabel(stock, uom)}';
 
 /// "19,60 € / kg", "2,06 € / L".
 String referencePriceLabel(ReferencePrice reference) => '${_priceFormat.format(reference.price)} / ${reference.unit}';
+
+/// What is copied of a product, one piece of information per line: nothing about the member's purchases.
+String productDescription(Product product) => [
+  product.name,
+  [
+    unitPriceLabel(product.priceIncl, product.uom),
+    if (referencePrice(product) case final reference?) referencePriceLabel(reference),
+  ].join(' · '),
+  if (product.labels.isNotEmpty) product.labels.map(labelName).join(', '),
+  product.category,
+  if (product.barcode case final barcode?) 'Code-barres $barcode',
+  if (product.lastSale case final day?) 'Dernière vente en magasin le ${fullDayLabel(day)}',
+  if (product.stock case final stock?) stockLabel(stock, product.uom),
+].join('\n');
 
 /// "Bio", "Local".
 String labelName(ProductLabel label) => switch (label) {

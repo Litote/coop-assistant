@@ -13,6 +13,6 @@ class StockText extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final text = Text(stockLabel(stock, uom), style: style);
-    return stock < 0 ? Tooltip(message: negativeStockLabel(stock, uom), child: text) : text;
+    return isNegativeStock(stock) ? Tooltip(message: negativeStockLabel(stock, uom), child: text) : text;
   }
 }
