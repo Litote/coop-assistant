@@ -6,6 +6,7 @@ import coop.assistant.server.mail.LoginCodeMail
 import coop.assistant.server.mail.MailException
 import coop.assistant.server.mail.Mailer
 import coop.assistant.server.odoo.OdooDatabase
+import coop.assistant.server.odoo.OdooUser
 import coop.assistant.server.odoo.Partner
 import coop.assistant.server.store.AppStore
 import coop.assistant.server.store.NewChallenge
@@ -48,7 +49,7 @@ sealed interface LoginResult {
  *
  * Only cooperators, and the people associated with one, may log in. Every call
  * checks again, against the copy of the day, that the account still exists, is
- * active, has the same login and still belongs to a cooperator.
+ * active, has the same login and password, and still belongs to a cooperator.
  */
 class Authenticator(
     private val odoo: OdooDatabase,
@@ -91,7 +92,7 @@ class Authenticator(
         if (partner == null || !partner.mayUseApp) {
             throw ApiException(HttpStatusCode.Forbidden, "NOT_A_MEMBER", "Only cooperators and their associated people may use the app.")
         }
-        if (mailer == null) return LoginResult.Token(issueToken(user.id, user.login, deviceName))
+        if (mailer == null) return LoginResult.Token(issueToken(user, deviceName))
         return sendCode(mailer, user.id, user.login, partner, deviceName)
     }
 
@@ -128,7 +129,7 @@ class Authenticator(
         if (odoo.partner(user.partnerId)?.mayUseApp != true) {
             throw ApiException(HttpStatusCode.Forbidden, "NOT_A_MEMBER", "Only cooperators and their associated people may use the app.")
         }
-        return issueToken(user.id, user.login, stored.deviceName)
+        return issueToken(user, stored.deviceName)
     }
 
     private suspend fun sendCode(
@@ -180,13 +181,12 @@ class Authenticator(
     }
 
     private suspend fun issueToken(
-        userId: Int,
-        login: String,
+        user: OdooUser,
         deviceName: String,
     ): String {
         val token = Tokens.generate()
         val now = clock.instant()
-        store.createToken(Tokens.hash(token), userId, login, deviceName, now, now + limits.tokenValidity)
+        store.createToken(Tokens.hash(token), user.id, user.login, passwordFingerprint(user), deviceName, now, now + limits.tokenValidity)
         return token
     }
 
@@ -204,9 +204,18 @@ class Authenticator(
         val hash = Tokens.hash(token.trim())
         val stored = store.findToken(hash, clock.instant()) ?: throw unauthorized()
         val user = odoo.user(stored.userId)?.takeIf { it.active && it.login == stored.login } ?: throw unauthorized()
+        val fingerprint = passwordFingerprint(user) ?: throw unauthorized()
+        if (stored.passwordFingerprint == null) {
+            store.setPasswordFingerprint(hash, fingerprint)
+        } else if (!MessageDigest.isEqual(stored.passwordFingerprint, fingerprint)) {
+            throw unauthorized()
+        }
         val partner = odoo.partner(user.partnerId)?.takeIf(Partner::mayUseApp) ?: throw unauthorized()
         return Member(user.id, hash, partner)
     }
+
+    /** Changes with the account's password; `null` when it has none. */
+    private fun passwordFingerprint(user: OdooUser): ByteArray? = user.passwordHash?.let(Tokens::hash)
 
     suspend fun logout(member: Member) {
         store.deleteToken(member.tokenHash)

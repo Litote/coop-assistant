@@ -497,6 +497,63 @@ class ApiTest {
             assertEquals(HttpStatusCode.OK, client.call("/me", token).status)
         }
 
+    /** Runs [test] with Bob's password changed: Alice's hash, of the same password with another salt. */
+    private suspend fun withBobsPasswordChanged(test: suspend () -> Unit) {
+        val hash =
+            fixture.odooConnection().use { db ->
+                db.createStatement().executeQuery("SELECT password FROM res_users WHERE login = 'bob@example.org'").use {
+                    it.next()
+                    it.getString(1)
+                }
+            }
+        withOdooChange(
+            "UPDATE res_users SET password = (SELECT password FROM res_users WHERE login = 'alice@example.org') " +
+                "WHERE login = 'bob@example.org'",
+            "UPDATE res_users SET password = '$hash' WHERE login = 'bob@example.org'",
+            test,
+        )
+    }
+
+    @Test
+    fun `changing the password revokes the tokens of the account, not those of others`() =
+        api {
+            val phone = client.token("bob@example.org")
+            val tablet = client.token("bob@example.org")
+            val alice = client.token("alice@example.org")
+            withBobsPasswordChanged {
+                for (token in listOf(phone, tablet)) {
+                    val response = client.call("/me", token)
+                    assertEquals(HttpStatusCode.Unauthorized, response.status)
+                    assertEquals("UNAUTHORIZED", response.errorCode())
+                }
+                assertEquals(HttpStatusCode.OK, client.call("/me", alice).status)
+                assertEquals(HttpStatusCode.OK, client.call("/me", client.token("bob@example.org")).status)
+            }
+        }
+
+    @Test
+    fun `a token is refused once its account has no password`() =
+        api {
+            val token = client.token("bob@example.org")
+            withBobsPasswordChanged {
+                fixture.odooConnection().use {
+                    it.createStatement().execute("UPDATE res_users SET password = NULL WHERE login = 'bob@example.org'")
+                }
+                assertEquals(HttpStatusCode.Unauthorized, client.call("/me", token).status)
+            }
+        }
+
+    @Test
+    fun `a token issued before passwords were tracked still works, until the next change`() =
+        api {
+            val token = client.token("bob@example.org")
+            fixture.storeConnection().use { it.createStatement().execute("UPDATE device_token SET password_fingerprint = NULL") }
+            assertEquals(HttpStatusCode.OK, client.call("/me", token).status)
+            withBobsPasswordChanged {
+                assertEquals(HttpStatusCode.Unauthorized, client.call("/me", token).status)
+            }
+        }
+
     // --- member --------------------------------------------------------------
 
     @Test
