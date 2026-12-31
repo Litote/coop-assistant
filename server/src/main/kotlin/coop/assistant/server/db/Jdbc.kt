@@ -17,6 +17,19 @@ suspend fun <T> DataSource.withConnection(
     block: (Connection) -> T,
 ): T = withContext(dispatcher) { connection.use(block) }
 
+/** Runs [block] in a transaction: committed when it returns, rolled back when it throws. */
+fun <T> Connection.transaction(block: () -> T): T {
+    autoCommit = false
+    try {
+        return block().also { commit() }
+    } catch (e: Throwable) {
+        rollback()
+        throw e
+    } finally {
+        autoCommit = true
+    }
+}
+
 /** Runs [sql] with positional [params] and maps every row. */
 fun <T> Connection.query(
     sql: String,
